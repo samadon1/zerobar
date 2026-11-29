@@ -209,7 +209,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                   </p>
                 </div>
                 <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
-                  <span className="text-[#8A919E] truncate max-w-[125px] font-mono">
+                  <span className="text-[#8A919E] font-mono text-[10.5px] whitespace-nowrap">
                     {cloudModel}
                   </span>
                   <span className="text-[#F3F4F6] font-medium tabular-nums">

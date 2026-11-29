@@ -2050,11 +2050,11 @@ export default function App() {
                       {telemetry.map((t) => {
                         const opTitle =
                           t.operation === 'PII_SCRUB_VAULT'
-                            ? 'ONLY_ON_DEVICE · PII Scrub'
+                            ? 'PII Scrub'
                             : t.operation === 'TRIAGE_COMPRESS'
-                            ? `${t.modeConfigured} · Triage`
+                            ? 'Triage'
                             : t.operation === 'CLOUD_SWARM_FUSION'
-                            ? 'ONLY_IN_CLOUD · Fusion'
+                            ? 'Swarm Fusion'
                             : t.operation;
                         return (
                           <div
@@ -2071,11 +2071,12 @@ export default function App() {
                                 latencyMs={t.latencyMs}
                               />
                             </div>
-                            {t.note && (
-                              <div className="text-[11px] text-[#8A919E] truncate">
-                                {t.note}
-                              </div>
-                            )}
+                            <div className="text-[11px] text-[#8A919E] leading-snug line-clamp-2">
+                              <code className="text-[10px] text-[#B7E852]/85 mr-1.5">
+                                {t.modeConfigured}
+                              </code>
+                              {t.note}
+                            </div>
                           </div>
                         );
                       })}
@@ -2182,7 +2183,7 @@ export default function App() {
       {/* LAYER 3: Floating Right Cards · "✦ Cloud Copilot" + "Relay Corridors" */}
       <aside
         aria-label="Cloud Copilot and Relay Corridors"
-        className="hidden lg:flex absolute right-4 top-[70px] w-[336px] max-h-[calc(100vh-86px)] z-20 flex-col gap-3 pointer-events-none"
+        className="hidden lg:flex absolute right-4 top-[70px] w-[336px] max-h-[calc(100vh-146px)] z-20 flex-col gap-3 pointer-events-none"
       >
         {/* Card 1: ✦ Cloud Copilot (Exact Flatkey "Copilot" Card) */}
         <div
@@ -2319,7 +2320,7 @@ export default function App() {
 
         {/* Card 2: Relay Corridors (Exact Flatkey "All Trips" Lime Timeline Card) */}
         <div
-          className={`pointer-events-auto bg-[#141619]/86 backdrop-blur-2xl rounded-[22px] p-4 flex flex-col transition-all duration-300 ${
+          className={`pointer-events-auto bg-[#141619]/86 backdrop-blur-2xl rounded-[22px] p-4 flex flex-col min-h-0 shrink overflow-hidden transition-all duration-300 ${
             tourStep === 2
               ? 'border border-[#B7E852]/55 shadow-[0_20px_50px_rgba(0,0,0,0.55),0_0_28px_rgba(183,232,82,0.16)]'
               : 'border border-white/[0.07] shadow-[0_20px_50px_rgba(0,0,0,0.5)]'
@@ -2485,7 +2486,7 @@ export default function App() {
               isUpgradingSeed ? 'text-[#B7E852] animate-pulse' : 'text-[#8A919E]'
             }`}
           >
-            {isUpgradingSeed ? 'Running live inference…' : 'Zero PII Egress'}
+            {isUpgradingSeed ? 'Refining…' : 'Zero PII Egress'}
           </span>
         </div>
 
