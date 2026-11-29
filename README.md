@@ -100,12 +100,6 @@ node scripts/verify-submission.mjs    # 14 checks across TypeScript, Swift, Kotl
 
 **Native apps.** Setup steps are in [`ios/README.md`](./ios/README.md) and [`android/README.md`](./android/README.md).
 
-## More
-
-- [Devpost write-up](./docs/DEVPOST_SUBMISSION.md)
-- [Deployment guide](./docs/DEPLOYMENT_GUIDE.md)
-- [Demo video script](./docs/DEMO_VIDEO_SCRIPT.md)
-
 ## License
 
 MIT. See [LICENSE](./LICENSE).
