@@ -94,6 +94,21 @@ node scripts/verify-submission.mjs
 ```
 Validates `firebase/ai` `InferenceMode` tiers, Web/iOS/Android App Check providers (`ReCaptchaEnterprise`, `AppAttest`, `PlayIntegrity`), zero leaked API keys, `firestore.rules` privacy invariants across TypeScript + Swift + Kotlin, live Firestore zero-PII firewall audit (`14/14 PASS`), multimodal FLIR `InlineDataPart` escalation, 50k surge economics simulator, and native syntax gates.
 
+### Run the Unit Tests
+```bash
+npm test
+```
+A vitest suite covers the code that guards privacy: the rules scrubber that runs before any beacon leaves the device, the handling of PII spans reported by Gemini Nano (including hallucinated spans), and the 400 byte radio budget for beacon payloads. GitHub Actions runs the build and these tests on every push.
+
+### How to Read the Labels
+ZeroBar reports where each answer really came from, including when a model did not run:
+- **Gemini Nano / Cloud Gemini / Local rules** on telemetry rows and the Field SOS vault card name the engine that produced the result. Field SOS answers at once from local rules, then replaces the result in place when Gemini Nano finishes. If Nano misses its deadline the card says `Nano timed out · local rules`.
+- **Multimodal Recon Verified** appears only when Cloud Gemini read the drone frame. If the cloud call fails, the card says `Recon Frame Not Analysed · CLOUD_UNREACHABLE` and the brief below it is local rules.
+- **App Check Live** means this browser obtained a real App Check token. `No App Check` means the token was refused (automated browsers are), so cloud calls are rejected and the app runs on local rules.
+
+### Phones
+Opening the live link on a phone starts the Field SOS node directly. The command dashboard needs a screen at least 768px wide; add `?mode=desktop` to force it.
+
 ### Enabling Real On-Device Gemini Nano in Chrome
 1. Open Chrome (v138+ Desktop) and visit `chrome://flags`.
 2. Enable `#optimization-guide-on-device-model` (**Enabled BypassPerfRequirement**) and `#prompt-api-for-gemini-nano`.
