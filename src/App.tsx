@@ -47,6 +47,8 @@ import {
   type DeviceCapabilityStatus,
 } from './services/hybridEngine';
 import {
+  getAppCheckVerdict,
+  type AppCheckVerdict,
   saveBriefToFirestore,
   subscribeToRoomBeacons,
   syncBeaconToFirestore,
@@ -85,7 +87,11 @@ function getRoomIdFromUrl(): string {
 
 function getInitialMobileMode(): boolean {
   const params = new URLSearchParams(window.location.search);
-  return params.get('mode') === 'mobile';
+  const mode = params.get('mode');
+  if (mode === 'mobile') return true;
+  if (mode === 'desktop') return false;
+  // The command dashboard needs a wide screen; a phone opens as a Field SOS node.
+  return window.innerWidth < 768;
 }
 
 function easeInOutCubic(t: number): number {
@@ -236,6 +242,9 @@ function renderRedactedPiiText(
 export default function App() {
   const [roomId] = useState<string>(getRoomIdFromUrl);
   const [mobileMode, setMobileMode] = useState<boolean>(getInitialMobileMode);
+  const [appCheckVerdict, setAppCheckVerdict] = useState<
+    AppCheckVerdict | 'pending'
+  >('pending');
   const [queueTab, setQueueTab] = useState<QueueTab>('all');
   const [showComposer, setShowComposer] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
@@ -321,6 +330,7 @@ export default function App() {
   // Detect Chrome Gemini Nano + Firebase App Check capabilities & Service Worker status
   useEffect(() => {
     detectDeviceCapabilities().then(setCapabilities);
+    getAppCheckVerdict().then(setAppCheckVerdict);
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()
@@ -1460,6 +1470,7 @@ export default function App() {
             });
           }}
           onBeaconRefined={applyRefinedBeacon}
+          directivesFromCloud={brief?.telemetry.inferenceSource === 'IN_CLOUD'}
           receivedDirectives={mobileDirectives}
         />
       ) : (
@@ -1565,7 +1576,14 @@ export default function App() {
         </div>
 
         {/* Right: Story Tour Pill + Simulate 7.2 Quake Pill + Flatkey Segmented Live | Patrol Pill */}
-        <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileMode(true)}
+          className="md:hidden h-9 px-3.5 rounded-xl bg-[#B7E852] text-[#0D1013] text-[13px] font-semibold whitespace-nowrap cursor-pointer"
+        >
+          Open Field SOS
+        </button>
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1648,10 +1666,28 @@ export default function App() {
         </div>
       </header>
 
+      {/* Narrow screens: the dashboard panels do not fit, so point to the phone view */}
+      <div className="md:hidden absolute inset-x-4 bottom-4 z-20 rounded-[22px] bg-[#141619]/90 backdrop-blur-2xl border border-white/[0.08] p-4">
+        <div className="text-[14px] font-medium text-[#F3F4F6]">
+          Command dashboard needs a wider screen
+        </div>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-[#8A919E]">
+          On a phone, ZeroBar runs as an offline Field SOS node. Open this link
+          on a laptop to see the swarm map, telemetry and Cloud Copilot.
+        </p>
+        <button
+          type="button"
+          onClick={() => setMobileMode(true)}
+          className="mt-3 w-full h-10 rounded-xl bg-[#B7E852] text-[#0D1013] text-[13px] font-semibold cursor-pointer"
+        >
+          Open Field SOS
+        </button>
+      </div>
+
       {/* LAYER 2: Floating Left Sidebar · "Swarm Overview" + Bottom "Active Mesh" Card */}
       <aside
         aria-label="Swarm Overview"
-        className="absolute left-4 top-[70px] bottom-4 w-[352px] max-w-[calc(100vw-32px)] z-20 flex flex-col gap-3 pointer-events-none"
+        className="hidden md:flex absolute left-4 top-[70px] bottom-4 w-[352px] max-w-[calc(100vw-32px)] z-20 flex-col gap-3 pointer-events-none"
       >
         {/* Top Main Frosted Glass Card */}
         <div
@@ -2503,11 +2539,30 @@ export default function App() {
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)] shrink-0"
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              appCheckVerdict === 'verified'
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+                : appCheckVerdict === 'rejected'
+                ? 'bg-[#F2B84B]'
+                : 'bg-[#8A919E]'
+            }`}
             aria-hidden="true"
           />
-          <span className="text-[11.5px] font-medium text-[#D1D5DB] truncate">
-            {capabilities?.appCheckActive ? 'App Check Live' : 'App Check'}
+          <span
+            className="text-[11.5px] font-medium text-[#D1D5DB] truncate"
+            title={
+              appCheckVerdict === 'rejected'
+                ? 'This browser did not pass App Check, so cloud calls are refused and the app runs on local rules.'
+                : undefined
+            }
+          >
+            {appCheckVerdict === 'verified'
+              ? 'App Check Live'
+              : appCheckVerdict === 'rejected'
+              ? 'No App Check'
+              : appCheckVerdict === 'off'
+              ? 'App Check Off'
+              : 'App Check…'}
           </span>
           <span className="w-px h-3 bg-white/[0.1] shrink-0" aria-hidden="true" />
           <span

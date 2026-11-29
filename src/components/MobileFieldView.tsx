@@ -47,6 +47,8 @@ interface MobileFieldViewProps {
     preview: DistressResult
   ) => void;
   receivedDirectives: TacticalDirective[];
+  /** False while the directives are still the local-rules preview. */
+  directivesFromCloud?: boolean;
 }
 
 type RightPhoneTab = 'grid' | 'vault' | 'directives';
@@ -258,6 +260,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
   onBeaconCreated,
   onBeaconRefined,
   receivedDirectives,
+  directivesFromCloud = false,
 }) => {
   const [callsign] = useState(
     () => `MOBILE-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
@@ -1387,7 +1390,9 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                     <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 font-medium pt-0.5">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span>
-                        Downlinked from Cloud Gemini Commander via Relay Mule
+                        {directivesFromCloud
+                          ? 'Downlinked from Cloud Gemini Commander via Relay Mule'
+                          : 'Local rules preview · Cloud Gemini has not answered yet'}
                       </span>
                     </div>
                   </div>

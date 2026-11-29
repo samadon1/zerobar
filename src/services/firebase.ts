@@ -1,5 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  getToken as getAppCheckToken,
   initializeAppCheck,
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider,
@@ -123,6 +124,14 @@ export const isFirebaseConfigured = Boolean(
     firebaseConfig.apiKey !== 'your_api_key_here'
 );
 
+export type AppCheckVerdict = 'off' | 'verified' | 'rejected';
+let appCheckVerdict: Promise<AppCheckVerdict> = Promise.resolve('off');
+/** Whether this client really obtained an App Check token (not just configured one). */
+export function getAppCheckVerdict(): Promise<AppCheckVerdict> {
+  getFirebaseRuntime();
+  return appCheckVerdict;
+}
+
 export interface FirebaseRuntime {
   app: FirebaseApp | null;
   appCheck: AppCheck | null;
@@ -196,6 +205,13 @@ export function getFirebaseRuntime(): FirebaseRuntime {
       isTokenAutoRefreshEnabled: true,
     });
     appCheckActive = true;
+    // Configured is not the same as attested: ask for a real token once so the
+    // UI can say whether this client actually passed App Check.
+    const probe = appCheck;
+    appCheckVerdict = getAppCheckToken(probe).then(
+      () => 'verified' as const,
+      () => 'rejected' as const
+    );
   } catch (err) {
     console.warn('[ZeroBar] App Check initialization warning:', err);
   }
