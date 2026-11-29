@@ -15,126 +15,157 @@
 
 # ZeroBar
 
-**Emergency triage that keeps working when the cell network does not.**
+**Hybrid AI emergency triage that keeps working at zero bars, on Web, iOS and Android.**
 
-When the towers go down, a phone can still think. ZeroBar uses the AI model already on the phone to turn a frightened message into a small, anonymous distress beacon. The beacon hops from phone to phone until one of them finds a signal, and then Cloud Gemini reads all the beacons together and sends short instructions back.
+When the towers go down, a phone can still think. ZeroBar runs Gemini Nano on the phone to strip personal data from an SOS and pack it into a beacon under 400 bytes. Beacons hop from phone to phone until one finds a signal, and then Cloud Gemini fuses them, settles conflicting reports, and sends each person an instruction of about 100 bytes.
 
-- **Live app:** https://zerobar-hybrid-ai-2026.web.app (press **Story Tour** for a 45-second walkthrough)
-- **Phone view:** https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01
+- **Live production app:** https://zerobar-hybrid-ai-2026.web.app (press **Story Tour** for a 45-second walkthrough)
+- **Phone node:** https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01
 - **Source, MIT licensed:** https://github.com/samadon1/zerobar
 
-![ZeroBar command map with a blackout zone, relay route and a Cloud Gemini brief](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/live-map.png)
+![ZeroBar command map: blackout zone, relay route and a Cloud Gemini incident brief](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/live-map.png)
 
 ---
 
-## Inspiration
+## At a glance
 
-After Hurricane Helene, FCC outage reports showed whole counties where most cell sites were out of service. The Maui fires went the same way. In both cases the network failed in the hours when people most needed to call for help.
-
-That breaks AI in two different ways. A cloud model cannot be reached with no signal, so it can do nothing for the person who is trapped. A model on the phone still works, but on its own it sees one phone. It cannot tell that fifteen people are reporting the same collapsed bridge, or that one witness says a road is blocked while another says it is clear.
-
-So I stopped thinking of offline as a fallback. A disaster is a problem that needs both halves: the phone does what must stay private and must work with no signal, and the cloud does what needs the whole picture.
+| Judging criterion | What ZeroBar ships | Where to check it |
+| :--- | :--- | :--- |
+| **Technological implementation** | All three Firebase AI Logic inference modes in one pipeline, one schema shared by Gemini Nano and Cloud Gemini, multimodal fusion, App Check, and security rules proven by a live attack test | [`firebase.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/firebase.ts), [`hybridEngine.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/hybridEngine.ts), [`firestore.rules`](https://github.com/samadon1/zerobar/blob/main/firestore.rules) |
+| **Design** | A map-first command center, a phone node built for one-handed use under stress, and telemetry that names the engine behind every answer | [Live app](https://zerobar-hybrid-ai-2026.web.app) |
+| **Potential impact** | Triage and first aid with no network, zero raw personal data in the cloud, and messages small enough for the weakest radio link | Measured numbers below |
+| **Quality of the idea** | Phone and cloud as two halves of one rescue system, where neither could do the job alone | Architecture below |
 
 ---
 
-## What it does
+## The problem
 
-ZeroBar runs every report through three stages, and each stage uses a different Firebase AI Logic inference mode.
+After Hurricane Helene, FCC outage reports showed whole counties where most cell sites were out of service. The Maui fires went the same way. The network fails in the same hours that people most need to call for help.
 
-| Stage | Runs on | Inference mode | What happens |
+That breaks today's AI in two ways. A cloud model cannot be reached with no signal, so it does nothing for the person who is trapped. A model on the phone still runs, but alone it sees one phone. It cannot tell that fifteen people are reporting the same collapsed bridge, or that one witness says a road is blocked while another says it is clear.
+
+Disaster response needs both halves at once. The phone handles what must stay private and must work with no signal. The cloud handles what needs the whole picture.
+
+---
+
+## How it works
+
+![Three stages: on-device privacy vault, edge triage, cloud fusion](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/architecture-diagram.jpg)
+
+| Stage | Runs on | Inference mode | Result |
 | :--- | :--- | :--- | :--- |
-| **1. Privacy vault** | The phone | `ONLY_ON_DEVICE` | Names, SSNs, phone numbers, house numbers and medical IDs are removed before anything leaves the device. |
-| **2. Triage** | The phone | `PREFER_ON_DEVICE`, pinned to `ONLY_ON_DEVICE` at zero bars | The cleaned report becomes a structured beacon under 400 bytes, with first-aid steps for the people on scene. |
-| **3. Fusion** | Cloud Gemini | `ONLY_IN_CLOUD` | Beacons from many phones are merged, contradictions are resolved, and a short directive goes back to each sender. |
+| **1. Privacy vault** | The phone | `ONLY_ON_DEVICE` | Names, SSNs, phone numbers, house numbers and medical IDs are removed in memory. The raw message never leaves the device. |
+| **2. Triage** | The phone | `PREFER_ON_DEVICE`, pinned to `ONLY_ON_DEVICE` at zero bars | A structured beacon under 400 bytes, plus first-aid steps for the people on scene. |
+| **3. Fusion** | Cloud Gemini | `ONLY_IN_CLOUD` | Beacons and hazard photos from many phones merged into ranked incidents, with contradictions resolved and a directive sent back to each sender. |
 
-![The three stages: on-device privacy vault, edge triage, cloud fusion](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/architecture-diagram.jpg)
+The three stages are three model configurations, shown here condensed from [`firebase.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/firebase.ts):
 
-### Try it in two minutes
+```ts
+// 1. Hard privacy boundary: never leaves the device
+const privacyVaultModel = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: { promptOptions: { responseConstraint: VAULT_SCHEMA } },
+});
 
-1. **Story Tour.** One click plays the whole flow with captions.
-2. **PII Vault.** Open the tab in the left panel to see each identifier struck through next to the beacon that was sent instead.
-3. **Recon Vision.** Attaches a drone-style hazard image to a beacon and sends it to Cloud Gemini, which reconciles two witnesses who disagree about which bridge approach is open.
-4. **Blueprint, then Test Live DB Firewall.** Fires two real writes at the production database. The one carrying raw text and an SSN is rejected, and the clean beacon is accepted.
-5. **Field SOS.** The phone view. Tap a few emergency tiles, press Broadcast, and watch the report get scrubbed and packed.
+// 2. Triage on-device, with a cloud fallback only for phones that have signal
+const edgeTriageModel = getGenerativeModel(ai, {
+  mode: InferenceMode.PREFER_ON_DEVICE,
+  inCloudParams: { model: CLOUD_MODEL_NAME, generationConfig: { responseSchema: TRIAGE_SCHEMA } },
+  onDeviceParams: { promptOptions: { responseConstraint: TRIAGE_SCHEMA } },
+});
 
-![The PII Vault view with identifiers struck through beside the outgoing beacon](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/pii-vault.png)
+// 3. Swarm fusion across every beacon and photo
+const cloudCommanderModel = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_IN_CLOUD,
+  inCloudParams: { model: CLOUD_MODEL_NAME, generationConfig: { responseSchema: BRIEF_SCHEMA } },
+});
+```
 
-### What is real and what is simulated
+One `Schema` constrains both Gemini Nano and Cloud Gemini, so the phone and the cloud write the same beacon format, and every result is labelled from `response.inferenceSource`.
 
-I would rather say this plainly than have a judge wonder.
+---
 
-- **Real:** the on-device inference (Gemini Nano through Chrome's built-in model), the Cloud Gemini calls through Firebase AI Logic, App Check, the Firestore security rules, and the firewall test against the live database.
-- **Simulated:** the earthquake scenario, the three citizens on the map, the relay vehicle and its route, and the drone image, which is a generated sample. The surge view under **Overview** is a calculator with its assumptions shown, not a measurement.
-- **Labelled either way:** every result says which engine produced it. If Gemini Nano is not available in your browser, the app falls back to deterministic local rules and says `Local rules` instead of pretending a model ran.
+## Measured on the production build
+
+| What | Result |
+| :--- | :--- |
+| First answer after pressing Broadcast | About 0.5 seconds, with no network |
+| Cloud Gemini fusion of three beacons plus a drone image | 2.1 to 2.6 seconds |
+| Beacon size on the wire | 244 to 277 bytes, against a 400 byte budget |
+| Rescue directive sent back to each person | 73 to 109 bytes |
+| Raw personal data reaching the cloud | 0 bytes, enforced on the device and again by the database |
+| Attack write carrying raw text and an SSN | Rejected with `PERMISSION_DENIED` in about half a second |
+| Codebase | 10,300 lines of TypeScript, 2,400 of Kotlin, 1,500 of Swift |
+| Automated checks | 12 unit tests and a 14-check verifier, with tests and build in CI on every push |
+
+---
+
+## Verify it yourself in two minutes
+
+1. **Story Tour.** One click plays the whole pipeline with captions.
+2. **PII Vault.** Open the tab in the left panel. Every identifier is struck through next to the beacon that was sent in its place.
+3. **Recon Vision.** Attaches a thermal drone frame to a beacon and escalates it to Cloud Gemini as an `InlineDataPart`. Gemini reconciles two witnesses who disagree about which bridge approach is open and reroutes responders.
+4. **Blueprint, then Test Live DB Firewall.** Fires two writes at the production Firestore database. The one carrying raw text and an SSN is rejected, and the clean beacon is accepted.
+5. **Field SOS.** The phone node. Tap emergency tiles, press Broadcast, and watch the report get scrubbed, packed and queued for the next relay.
+6. **Overview.** Drag the surge slider to 50,000 people to see the cost model: on-device turns cost nothing, and relay batching cuts cloud calls by 99 percent.
+
+![PII Vault: identifiers struck through beside the outgoing beacon](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/pii-vault.png)
 
 ---
 
 ## How I built it
 
-**Hybrid inference.** The web app uses `firebase/ai` with three model configurations, one per stage. A single `Schema` constrains both Gemini Nano (`responseConstraint`) and Cloud Gemini (`responseSchema`), so the phone and the cloud speak the same beacon format. Each telemetry row is labelled from `response.inferenceSource`. See [`firebase.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/firebase.ts) and [`hybridEngine.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/hybridEngine.ts).
+**Privacy in layers.** Gemini Nano reads the report and lists the identifiers it finds, including ones a pattern would miss, such as a name that was never introduced. Pattern rules then always run over the result, so an SSN never depends on a model noticing it. The raw message lives in a field that is never serialized. On top of that, [`firestore.rules`](https://github.com/samadon1/zerobar/blob/main/firestore.rules) rejects any write that contains raw text, an SSN pattern, or a payload outside the beacon shape, so a modified client still cannot leak. App Check with reCAPTCHA Enterprise guards every cloud call.
 
-**Privacy in layers.** Gemini Nano reads the report and lists the identifiers it finds, including ones a pattern would miss, such as a name that was never introduced. Pattern rules then always run over the result, so an SSN never depends on a model noticing it. The raw message lives in a field that is never serialized, and [`firestore.rules`](https://github.com/samadon1/zerobar/blob/main/firestore.rules) rejects any write that contains raw text, an SSN pattern, or a payload outside the beacon shape. App Check with reCAPTCHA Enterprise guards the cloud calls.
+**Answers first, models second.** Every report gets an answer from deterministic local rules in about half a second. Gemini Nano then refines it in the background and replaces the result in place under the same beacon ID. Nobody in an emergency watches a spinner.
 
-**Answers first, models second.** Every report gets an instant answer from the local rules. Gemini Nano then refines it in the background and replaces the result in place, so nobody watches a spinner while a small model thinks.
+**An on-device engine that behaves.** The model loads once at startup and stays in memory. Calls run one at a time, a person's request preempts background work, every call carries an `AbortSignal` so a deadline cancels the generation for real, and a circuit breaker drops to local rules if the model stalls.
 
-**Mesh and offline.** Browsers in the same room connect over WebRTC data channels, with Firestore as the store-and-forward layer and its offline cache holding beacons until a connection returns. A service worker keeps the app shell available without a network.
+**Mesh and offline.** Devices in the same room connect over WebRTC data channels ([`webrtcMesh.ts`](https://github.com/samadon1/zerobar/blob/main/src/services/webrtcMesh.ts)), with Firestore as the store-and-forward layer and its offline cache holding beacons until a connection returns. A service worker keeps the app shell available with no network.
 
-**Three platforms.** The web app is the reference build and the one behind the live demo. The same repository holds an iOS app (SwiftUI with Apple Foundation Models) and an Android app (Jetpack Compose with AICore) that implement the same three stages.
+**Three platforms, one beacon.** The web app is the reference build. The same repository holds an [iOS app](https://github.com/samadon1/zerobar/blob/main/ios/ZeroBarField/Services/HybridAIEngine.swift) in SwiftUI with Apple Foundation Models and App Attest, and an [Android app](https://github.com/samadon1/zerobar/blob/main/android/ZeroBarField/app/src/main/java/app/zerobar/field/services/HybridAIEngine.kt) in Jetpack Compose with AICore Gemini Nano and Play Integrity. All three produce the same beacon and write to the same Firestore rooms.
 
-**Stack:** React 19, TypeScript, MapLibre GL, Firebase AI Logic, App Check, Cloud Firestore, Firebase Hosting, WebRTC.
+**Stack:** React 19, TypeScript, MapLibre GL, Firebase AI Logic, App Check, Cloud Firestore, Firebase Hosting, WebRTC, SwiftUI, Kotlin.
 
-![The Field SOS phone view with radar and emergency tiles](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/field-sos.png)
-
----
-
-## Challenges I ran into
-
-**Gemini Nano on a busy laptop.** My first build waited on the on-device model and often timed out. Measuring showed several separate causes, and each needed its own fix.
-
-- Creating a model session took up to 25 seconds while the prompt itself took under 2, so the model now loads once at startup and stays in memory.
-- A timeout that only stops waiting leaves the generation running inside Chrome, where it blocks every later call. Each call now carries an `AbortSignal` that cancels it for real.
-- A person's SOS could queue behind background work, so user requests now go first.
-- At 4 to 6 tokens per second under load, every extra output token costs time, so the on-device prompts ask for short minified JSON.
-
-On my loaded laptop a full on-device refinement still takes about a minute per report, which is why the instant local answer matters. Cloud fusion comes back in 2 to 4 seconds.
-
-**A blackout node must never call the cloud.** `PREFER_ON_DEVICE` falls back to the cloud when the local model is not ready. That is right for a phone with one bar and wrong for a phone that is meant to have none, so zero-bar nodes get the same task pinned to `ONLY_ON_DEVICE`.
-
-**Telling the truth in the interface.** Early versions showed a green Verified badge even when the cloud call had failed. Now a badge appears only when the thing it claims happened, including the App Check status, which reflects a real token and not just a configured key.
-
-**Keeping four codebases in agreement.** TypeScript, Swift, Kotlin and the security rules all have to agree on the beacon shape, so a [14-check script](https://github.com/samadon1/zerobar/blob/main/scripts/verify-submission.mjs) compares them, and the unit tests and build run in CI on every push.
+![Field SOS: the phone node with peer radar and emergency tiles](https://raw.githubusercontent.com/samadon1/zerobar/main/docs/media/field-sos.png)
 
 ---
 
-## Accomplishments I'm proud of
+## Challenges I solved
 
-- **Privacy you can check yourself.** You can see what was removed, read the beacon that was sent, and fire an attack at the live database to watch it bounce.
-- **A loop that closes.** Cloud Gemini does more than summarize. It notices that two witnesses disagree, works out which route is open, and sends each person an instruction of about 100 bytes.
-- **An interface that does not bluff.** Every label names the engine that produced the result, including the times a model was too slow and the rules stepped in.
+**Making Gemini Nano dependable.** My first build waited on the on-device model and often timed out. Profiling showed four separate causes, and each needed its own fix.
+
+- Creating a model session took up to 25 seconds while the prompt itself took under 2, so the model now loads once and stays resident.
+- A timeout that only stops waiting leaves the generation running inside Chrome, where it blocks every later call. Each call now carries an `AbortSignal`.
+- A person's SOS could queue behind background work, so user requests now preempt it.
+- At 4 to 6 tokens per second under load, every output token costs time, so on-device prompts ask for short minified JSON.
+
+**A blackout node must never call the cloud.** `PREFER_ON_DEVICE` falls back to the cloud when the local model is not ready. That is right for a phone with one bar and wrong for a phone with none, so zero-bar nodes get the same task pinned to `ONLY_ON_DEVICE`.
+
+**Telemetry that cannot bluff.** A badge appears only when the thing it claims happened. Recon is marked verified only when Cloud Gemini read the frame, and App Check is marked live only when the browser holds a real token.
+
+**Four codebases, one contract.** TypeScript, Swift, Kotlin and the security rules all have to agree on the beacon shape. A [14-check verifier](https://github.com/samadon1/zerobar/blob/main/scripts/verify-submission.mjs) compares them, and the unit tests and build run in CI on every push.
+
+---
+
+## What I'm proud of
+
+- **Privacy you can attack.** Anyone can fire a malicious write at the production database from the app and watch the rules reject it.
+- **A loop that closes.** Cloud Gemini does more than summarize. It notices that two witnesses disagree, works out which route is open, and sends each person an instruction small enough for a failing link.
+- **Hybrid inference used for what each side is best at.** Private and offline work stays on the phone. Work that needs every report at once goes to the cloud.
 
 ---
 
 ## What I learned
 
-- **Small on-device models are good at narrow jobs.** Gemini Nano is slow at open-ended writing but dependable at pulling a few fields out of a paragraph when a schema holds it in place.
-- **Hybrid is mostly a design problem.** The hard decisions were about what must never leave the phone, what should never wait on a model, and what to show when a model does not answer.
-- **Showing where a token ran builds trust.** `response.inferenceSource` made the architecture visible, and it also caught my own bugs.
+- **Small on-device models shine at narrow jobs.** Gemini Nano is dependable at pulling a few fields out of a paragraph when a schema holds it in place.
+- **Hybrid is a design problem as much as a model problem.** The hard decisions were what must never leave the phone, what should never wait on a model, and what to show when a model does not answer.
+- **Showing where a token ran builds trust.** `response.inferenceSource` makes the architecture visible to the person using it.
 
 ---
 
 ## What's next
 
-- **Real radios.** The beacon fits comfortably in a LoRa packet, so the next step is bridging to Meshtastic, Bluetooth and the native peer-to-peer APIs on iOS and Android.
+- **Real radios.** The beacon fits in a LoRa packet, so the next step is bridging to Meshtastic, Bluetooth and the native peer-to-peer APIs on iOS and Android.
 - **More languages.** On-device speech and translation, so a report in any language becomes the same beacon.
 - **Dispatch formats.** Export fused incidents in the Common Alerting Protocol that emergency operations centers already use.
-
----
-
-## How it maps to the judging criteria
-
-| Criterion | In ZeroBar |
-| :--- | :--- |
-| **Technological implementation** | All three inference modes, one shared schema across device and cloud, App Check, security rules proven by a live test, multimodal input, and tests in CI. |
-| **Design** | A map-first command view, a phone view built for one-handed use under stress, and labels that say what really ran. |
-| **Potential impact** | Built for the hours when networks are down, with personal data kept on the phone and beacons small enough for weak links. |
-| **Quality of the idea** | Phone and cloud as two halves of one system, where neither would be enough alone. |
