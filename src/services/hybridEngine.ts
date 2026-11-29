@@ -435,7 +435,7 @@ function extractJsonBlock<T>(text: string): T | null {
 /**
  * Deterministic zero-network local PII scrubber used as fallback if Chrome
  * Gemini Nano is unavailable on the host browser. Guarantees raw PII NEVER
- * leaves the device even in sandbox mode.
+ * leaves the device even when no model is available.
  */
 function deterministicLocalPiiScrub(raw: string): {
   redacted: string;
@@ -730,7 +730,7 @@ export async function processCitizenDistressProgressive(
   void processCitizenDistress(node, rawInput, photoDataUrl)
     .then((refined) => {
       const modelRan = refined.telemetryEvents.some(
-        (t) => t.inferenceSource !== 'SANDBOX_SIM'
+        (t) => t.inferenceSource !== 'LOCAL_RULES'
       );
       if (!modelRan) return;
       aliasLocalVaultSpans(refined.beacon.id, preview.beacon.id);
@@ -757,7 +757,7 @@ async function runCitizenDistress(
   let t0 = performance.now();
   let redactedText = rawInput;
   let piiRedactedTypes: string[] = [];
-  let vaultSource: InferenceSource = 'SANDBOX_SIM';
+  let vaultSource: InferenceSource = 'LOCAL_RULES';
 
   let removedSpans: string[] = [];
   // Wait for the model to be loaded before starting any deadline. If it cannot
@@ -834,7 +834,7 @@ Report: ${rawInput}`;
   const t1 = performance.now();
   let payload: CompactBeaconPayload | null = null;
   let survivalSteps: string[] = [];
-  let triageSource: InferenceSource = 'SANDBOX_SIM';
+  let triageSource: InferenceSource = 'LOCAL_RULES';
 
   // A node at 0 bars gets the triage model pinned on-device, so a failed local
   // run can never turn into a cloud request. A node with signal may use
@@ -895,7 +895,7 @@ Shape: {"payload":{"sev":"","cat":"","ppl":1,"med":[],"haz":[],"loc":"","sum":""
     const fb = buildLocalFallbackTriage(redactedText, node.sectorLabel);
     payload = fb.payload;
     survivalSteps = fb.survivalSteps;
-    triageSource = 'SANDBOX_SIM';
+    triageSource = 'LOCAL_RULES';
   } else if (survivalSteps.length === 0) {
     survivalSteps = buildLocalFallbackTriage(
       redactedText,
@@ -970,7 +970,7 @@ export async function runCloudSwarmCommander(
   let executiveSummary = '';
   let incidents: DeduplicatedIncident[] = [];
   let directives: TacticalDirective[] = [];
-  let source: InferenceSource = 'SANDBOX_SIM';
+  let source: InferenceSource = 'LOCAL_RULES';
 
   if (!options.localOnly && rt.cloudCommanderModel) {
     try {
@@ -1100,7 +1100,7 @@ Return ONLY valid JSON:
         source = mapSdkSource(res.response.inferenceSource, 'IN_CLOUD');
       }
     } catch (err) {
-      console.warn('[ZeroBar] Cloud Commander fallback to sandbox synthesis:', err);
+      console.warn('[ZeroBar] Cloud Commander fell back to local rules:', err);
     }
   }
 

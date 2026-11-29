@@ -448,7 +448,7 @@ private fun InferenceSourceBadge(source: InferenceSource) {
     val (label, color, icon) = when (source) {
         InferenceSource.ON_DEVICE -> Triple("AICORE NANO", MintBright, Icons.Default.Memory)
         InferenceSource.IN_CLOUD -> Triple("IN_CLOUD", CyanUplink, Icons.Default.CloudDone)
-        InferenceSource.SANDBOX_SIM -> Triple("LOCAL_VAULT", AmberSignal, Icons.Default.Lock)
+        InferenceSource.LOCAL_RULES -> Triple("LOCAL_VAULT", AmberSignal, Icons.Default.Lock)
     }
 
     Surface(

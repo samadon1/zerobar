@@ -8,3 +8,4 @@ dist-ssr
 .firebaserc
 firebase-debug.log
 pglite-debug.log
+*.tsbuildinfo

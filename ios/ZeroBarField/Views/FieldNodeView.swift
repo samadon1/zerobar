@@ -215,7 +215,7 @@ public struct FieldNodeView: View {
                 return ("ON_DEVICE", .green, "cpu.fill")
             case .inCloud:
                 return ("IN_CLOUD", .cyan, "cloud.fill")
-            case .sandboxSim:
+            case .localRules:
                 return ("LOCAL_VAULT", .amberAccent, "lock.shield.fill")
             }
         }()

@@ -287,7 +287,7 @@ public final class HybridAIEngine: ObservableObject {
 
         // Path B: Deterministic zero-network local PII scrubber (Simulator & non-Apple-Intelligence devices)
         let local = Self.deterministicLocalPiiScrub(rawInput)
-        return (local.redacted, local.piiTypes, .sandboxSim)
+        return (local.redacted, local.piiTypes, .localRules)
     }
 
     // MARK: - Stage 2: PREFER_ON_DEVICE Triage Compression + Offline Survival Steps
@@ -344,7 +344,7 @@ public final class HybridAIEngine: ObservableObject {
 
         // 3. Deterministic offline fallback (Simulator / 0-Bar blackout without Apple Intelligence)
         let local = Self.deterministicLocalTriage(redacted: redactedText, sectorLabel: sectorLabel)
-        return (local.payload, local.survivalSteps, .sandboxSim)
+        return (local.payload, local.survivalSteps, .localRules)
     }
 
     // MARK: - Firestore Sync (rooms/{roomId}/beacons & rooms/{roomId}/briefs)

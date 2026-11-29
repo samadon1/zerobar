@@ -291,7 +291,7 @@ class HybridAIEngine : ViewModel() {
         }
 
         val local = deterministicLocalPiiScrub(inputText)
-        return VaultOutcome(local.first, local.second, InferenceSource.SANDBOX_SIM)
+        return VaultOutcome(local.first, local.second, InferenceSource.LOCAL_RULES)
     }
 
     // ========================================================================
@@ -355,7 +355,7 @@ class HybridAIEngine : ViewModel() {
         }
 
         val fallback = deterministicLocalTriage(redactedText, sectorLabel, categoryOverride)
-        return TriageOutcome(fallback.first, fallback.second, InferenceSource.SANDBOX_SIM)
+        return TriageOutcome(fallback.first, fallback.second, InferenceSource.LOCAL_RULES)
     }
 
     // ========================================================================

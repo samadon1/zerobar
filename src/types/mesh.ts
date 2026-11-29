@@ -1,4 +1,4 @@
-export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD' | 'SANDBOX_SIM';
+export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD' | 'LOCAL_RULES';
 
 export type HybridModeTag =
   | 'ONLY_ON_DEVICE'

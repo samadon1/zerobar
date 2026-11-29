@@ -12,11 +12,11 @@ import java.util.UUID
 enum class InferenceSource(val wireValue: String) {
     ON_DEVICE("ON_DEVICE"),
     IN_CLOUD("IN_CLOUD"),
-    SANDBOX_SIM("SANDBOX_SIM");
+    LOCAL_RULES("LOCAL_RULES");
 
     companion object {
         fun fromWire(value: String?): InferenceSource =
-            entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) } ?: SANDBOX_SIM
+            entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) } ?: LOCAL_RULES
     }
 }
 

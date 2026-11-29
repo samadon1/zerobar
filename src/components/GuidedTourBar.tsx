@@ -250,7 +250,7 @@ export const GuidedTourBar: React.FC<GuidedTourBarProps> = ({
         </span>
       </div>
 
-      {/* Concise 2-Line Judge Narration Caption */}
+      {/* Concise 2-line narration caption */}
       <p className="mt-1.5 text-[12.5px] text-[#B0B7C3] leading-[1.5]">
         {renderCaptionWithModeHighlight(currentChapter.caption)}
       </p>

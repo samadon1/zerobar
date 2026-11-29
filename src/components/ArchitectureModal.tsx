@@ -439,7 +439,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
               />
               <span>Firebase:</span>
               <span className="text-[#F3F4F6] font-medium">
-                {capabilities?.firebaseConnected ? 'Live' : 'Sandbox'}
+                {capabilities?.firebaseConnected ? 'Live' : 'Offline'}
               </span>
             </span>
 

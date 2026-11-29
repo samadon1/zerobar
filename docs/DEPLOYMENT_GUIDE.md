@@ -81,7 +81,7 @@ VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN=true
 # Cloud Gemini Model
 VITE_GEMINI_CLOUD_MODEL=gemini-3.5-flash-lite
 ```
-> **Note:** Before deploying to production for judges who visit the public URL, set `VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN=false` (so public visitors attest seamlessly via reCAPTCHA v3 without needing your local debug token) and rebuild!
+> **Note:** Before deploying to production, set `VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN=false` (so public visitors attest seamlessly via reCAPTCHA v3 without needing your local debug token) and rebuild!
 
 ---
 
@@ -98,27 +98,3 @@ This deploys:
 Your live URLs are:
 - **Command Center:** [https://zerobar-hybrid-ai-2026.web.app](https://zerobar-hybrid-ai-2026.web.app)
 - **Mobile Field SOS:** [https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01](https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01)
-
----
-
-## Step 6: 60-Second Pre-Deadline Verification Checklist (Before Nov 30, 2:00 PM PT)
-
-Run through every check on your live [https://zerobar-hybrid-ai-2026.web.app](https://zerobar-hybrid-ai-2026.web.app) URL:
-
-- [ ] **1. Telemetry Strip & App Check:** Open [https://zerobar-hybrid-ai-2026.web.app](https://zerobar-hybrid-ai-2026.web.app) in Chrome (v138+ with Gemini Nano flags enabled). Confirm the header shows `Firebase Connected`, `App Check Active`, and `Chrome Nano Ready`.
-- [ ] **2. End-to-End Hybrid Demo:** Click **Run 7.2 Quake Swarm Demo**. Verify:
-  - Stage 1 (`PII_SCRUB_VAULT`) logs `ONLY_ON_DEVICE` → `ON_DEVICE`.
-  - Stage 2 (`TRIAGE_COMPRESS`) logs `PREFER_ON_DEVICE` → `ON_DEVICE` with `<400B` beacon size.
-  - Stage 3 (`CLOUD_SWARM_FUSION`) logs `ONLY_IN_CLOUD` → `IN_CLOUD` and resolves the Harbor Bridge North vs. Pine St South contradiction.
-  - Directives (`<1KB`) appear on the offline citizen nodes.
-- [ ] **3. Database-Layer Privacy Invariant Check:** Open **Firebase Console → Firestore Database → Data → `rooms/CASCADIA-01/beacons`** (project `zerobar-hybrid-ai-2026`) and verify:
-  - Documents exist with `payload.sev`, `payload.cat`, `payload.sum`, `beaconBytes <= 2048`.
-  - **Zero** documents contain `rawInputLocalOnly` or unredacted SSNs.
-  - *(Optional Rules Playground test)* In **Firestore → Rules → Rules Playground**, simulate a `create` on `/rooms/CASCADIA-01/beacons/ZB-TEST` that includes `"rawInputLocalOnly": "My SSN is 123-45-6789"` → confirm it is **DENIED**.
-- [ ] **4. Offline PWA Reload Check:** Open DevTools → **Application → Service Workers** (confirm `sw.js` is activated) → toggle **Offline** → reload the page → confirm ZeroBar loads cleanly and processes an offline SOS with zero network errors.
-- [ ] **5. Mobile QR Pairing Check:** Click **Pair Phone** or open [https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01](https://zerobar-hybrid-ai-2026.web.app/?mode=mobile&room=CASCADIA-01) in a second tab or phone to verify live P2P/Firestore sync.
-- [ ] **6. Devpost Submission Check:**
-  - Public GitHub repository ([https://github.com/samadon1/zerobar](https://github.com/samadon1/zerobar)) accessible (no `.env` or `.firebaserc` committed!).
-  - Live Firebase Hosting URL ([https://zerobar-hybrid-ai-2026.web.app](https://zerobar-hybrid-ai-2026.web.app)) tested in an incognito window.
-  - Public YouTube demo video (`<= 3:00`, recorded from `docs/DEMO_VIDEO_SCRIPT.md`) embedded on Devpost.
-  - Submission text pasted from `docs/DEVPOST_SUBMISSION.md` and submitted well ahead of **Nov 30, 2:00 PM PT**.

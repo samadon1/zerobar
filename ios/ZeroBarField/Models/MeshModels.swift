@@ -5,7 +5,7 @@ import Foundation
 public enum InferenceSource: String, Codable, Sendable {
     case onDevice = "ON_DEVICE"
     case inCloud = "IN_CLOUD"
-    case sandboxSim = "SANDBOX_SIM"
+    case localRules = "LOCAL_RULES"
 }
 
 public enum HybridModeTag: String, Codable, Sendable {

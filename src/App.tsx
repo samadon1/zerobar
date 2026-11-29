@@ -152,7 +152,7 @@ function formatBeaconHeadline(b: TriageBeacon): {
 
 /**
  * Visually strikes through PII tokens in the Local-Only Raw Input panel
- * so judges immediately see what ONLY_ON_DEVICE scrubbed before broadcast.
+ * so anyone can see what ONLY_ON_DEVICE scrubbed before broadcast.
  */
 function renderRedactedPiiText(
   raw: string,

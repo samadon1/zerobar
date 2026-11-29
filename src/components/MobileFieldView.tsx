@@ -178,7 +178,7 @@ function buildSosMessageFromCategories(categoryIds: string[]): string {
 }
 
 /**
- * Visually strikes through local PII spans so judges can verify at a glance
+ * Visually strikes through local PII spans so anyone can verify at a glance
  * what ONLY_ON_DEVICE scrubbed locally before P2P broadcast.
  */
 const STRUCK_CLASS =
@@ -250,7 +250,7 @@ function sourceLabel(beacon: TriageBeacon): string {
       ? 'Cloud Gemini'
       : 'Local rules';
   // A long "local rules" time means the on-device model hit its deadline.
-  if (src === 'SANDBOX_SIM' && ms >= 5000) return 'Nano timed out · local rules';
+  if (src === 'LOCAL_RULES' && ms >= 5000) return 'Nano timed out · local rules';
   return `${who} · ${took}`;
 }
 
