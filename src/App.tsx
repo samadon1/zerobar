@@ -434,6 +434,41 @@ export default function App() {
         setIsUpgradingSeed(true);
         // Let React commit the preview so beaconsRef reflects it.
         await new Promise((r) => setTimeout(r, 120));
+
+        // The seed brief on screen; replaced only while nobody has taken over.
+        let seedBrief = previewBrief;
+        const swapSeedBrief = (next: typeof previewBrief) => {
+          if (seedCancelRef.current || briefRef.current?.id !== seedBrief.id) {
+            return;
+          }
+          const replacedTelemetryId = seedBrief.telemetry.id;
+          seedBrief = next;
+          briefRef.current = next;
+          setBrief(next);
+          setTelemetry((prev) => [
+            next.telemetry,
+            ...prev.filter((t) => t.id !== replacedTelemetryId),
+          ]);
+          setNodes((prev) =>
+            prev.map((n) => ({
+              ...n,
+              directivesReceived: next.directives
+                .filter((d) => d.targetNodeId === n.id)
+                .map((d) => ({ ...d, deliveredViaRelay: true })),
+            }))
+          );
+        };
+        // Cloud fusion takes seconds while on-device refinement can take minutes
+        // on a slow GPU, so fuse the preview beacons right away and fuse again
+        // once the refined beacons are in.
+        void runCloudSwarmCommander(previewBeacons)
+          .then((early) => {
+            if (early.telemetry.inferenceSource === 'IN_CLOUD') {
+              swapSeedBrief(early);
+            }
+          })
+          .catch(() => undefined);
+
         const upgraded: TriageBeacon[] = [];
         for (let i = 0; i < CRISIS_PRESETS.length; i++) {
           const preset = CRISIS_PRESETS[i];
@@ -480,22 +515,13 @@ export default function App() {
         // The brief is only replaced if nobody has taken over the scenario.
         if (seedCancelRef.current) return;
         const realBrief = await runCloudSwarmCommander(upgraded);
-        if (seedCancelRef.current || briefRef.current?.id !== previewBrief.id) {
-          return;
+        // Never trade a real cloud brief for a local-rules one.
+        if (
+          realBrief.telemetry.inferenceSource === 'IN_CLOUD' ||
+          seedBrief.id === previewBrief.id
+        ) {
+          swapSeedBrief(realBrief);
         }
-        setBrief(realBrief);
-        setTelemetry((prev) => [
-          realBrief.telemetry,
-          ...prev.filter((t) => t.id !== previewBrief.telemetry.id),
-        ]);
-        setNodes((prev) =>
-          prev.map((n) => ({
-            ...n,
-            directivesReceived: realBrief.directives
-              .filter((d) => d.targetNodeId === n.id)
-              .map((d) => ({ ...d, deliveredViaRelay: true })),
-          }))
-        );
       } catch {
         // Non-fatal if user interrupts seed
       } finally {
