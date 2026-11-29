@@ -124,6 +124,70 @@ export const isFirebaseConfigured = Boolean(
     firebaseConfig.apiKey !== 'your_api_key_here'
 );
 
+type OnDeviceCallOptions = { signal?: AbortSignal; responseConstraint?: object };
+const onDeviceCallOptions: OnDeviceCallOptions[] = [];
+/**
+ * Attach (or clear) the AbortSignal used by the next on-device generation.
+ * Without it a call that misses its deadline keeps generating inside Chrome
+ * and blocks the single on-device model for every call after it.
+ */
+export function setOnDeviceAbortSignal(signal: AbortSignal | undefined): void {
+  for (const opts of onDeviceCallOptions) {
+    if (signal) opts.signal = signal;
+    else delete opts.signal;
+  }
+}
+
+interface PromptApiSession {
+  destroy(): void;
+}
+interface PromptApi {
+  availability(options?: object): Promise<string>;
+  create(options?: object): Promise<PromptApiSession>;
+}
+// Held for the life of the page so Chrome keeps Gemini Nano in memory.
+let warmSession: PromptApiSession | null = null;
+let warmup: Promise<boolean> | null = null;
+/**
+ * Load Gemini Nano once and keep it resident. Creating a session is the slow
+ * part of an on-device call (seconds to tens of seconds on a busy machine,
+ * against about a second for the prompt), so it is paid here, in the
+ * background, instead of inside every call's deadline. Resolves false when
+ * there is no usable on-device model.
+ */
+export function warmOnDeviceModel(maxWaitMs = 75_000): Promise<boolean> {
+  if (warmup) return warmup;
+  const api = (globalThis as { LanguageModel?: PromptApi }).LanguageModel;
+  if (!api) {
+    warmup = Promise.resolve(false);
+    return warmup;
+  }
+  const options = {
+    expectedInputs: [{ type: 'text', languages: ['en'] }],
+    expectedOutputs: [{ type: 'text', languages: ['en'] }],
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), maxWaitMs);
+  warmup = api
+    .availability(options)
+    .then((state) => {
+      // Never start a multi-gigabyte download behind the user's back.
+      if (state !== 'available') return false;
+      return api
+        .create({ ...options, signal: controller.signal })
+        .then((session) => {
+          warmSession = session;
+          return true;
+        });
+    })
+    .catch(() => false)
+    .finally(() => clearTimeout(timer));
+  return warmup;
+}
+export function isOnDeviceModelWarm(): boolean {
+  return warmSession !== null;
+}
+
 export type AppCheckVerdict = 'off' | 'verified' | 'rejected';
 let appCheckVerdict: Promise<AppCheckVerdict> = Promise.resolve('off');
 /** Whether this client really obtained an App Check token (not just configured one). */
@@ -238,12 +302,22 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
   };
 
+  // The SDK keeps these objects by reference and hands them to Chrome's Prompt
+  // API on every call, so setOnDeviceAbortSignal() can attach a per-call signal.
+  const vaultPromptOptions: OnDeviceCallOptions = { responseConstraint: VAULT_SCHEMA };
+  const triagePromptOptions: OnDeviceCallOptions = { responseConstraint: TRIAGE_SCHEMA };
+  onDeviceCallOptions.push(
+    vaultPromptOptions,
+    triagePromptOptions,
+    onDeviceText as OnDeviceCallOptions
+  );
+
   // 1. ONLY_ON_DEVICE: Hard privacy boundary for local PII redaction
   const privacyVaultModel = getGenerativeModel(ai, {
     mode: InferenceMode.ONLY_ON_DEVICE,
     onDeviceParams: {
       createOptions: onDeviceText,
-      promptOptions: { responseConstraint: VAULT_SCHEMA },
+      promptOptions: vaultPromptOptions,
     },
   });
 
@@ -259,7 +333,7 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     },
     onDeviceParams: {
       createOptions: onDeviceText,
-      promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+      promptOptions: triagePromptOptions,
     },
   });
 
@@ -270,7 +344,7 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     mode: InferenceMode.ONLY_ON_DEVICE,
     onDeviceParams: {
       createOptions: onDeviceText,
-      promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+      promptOptions: triagePromptOptions,
     },
   });
 

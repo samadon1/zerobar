@@ -48,6 +48,7 @@ import {
 } from './services/hybridEngine';
 import {
   getAppCheckVerdict,
+  warmOnDeviceModel,
   type AppCheckVerdict,
   saveBriefToFirestore,
   subscribeToRoomBeacons,
@@ -331,6 +332,8 @@ export default function App() {
   useEffect(() => {
     detectDeviceCapabilities().then(setCapabilities);
     getAppCheckVerdict().then(setAppCheckVerdict);
+    // Start loading Gemini Nano now so the first real call does not pay for it.
+    void warmOnDeviceModel();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()

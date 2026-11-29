@@ -3,6 +3,8 @@ import {
   getFirebaseRuntime,
   isFirebaseConfigured,
   CLOUD_MODEL_NAME,
+  setOnDeviceAbortSignal,
+  warmOnDeviceModel,
 } from './firebase';
 import type {
   CloudIncidentBrief,
@@ -89,7 +91,9 @@ export interface EngineOptions {
  * leave a call pending forever. Every inference call is raced against a
  * deadline so the pipeline degrades to the local rules instead of hanging.
  */
-const ON_DEVICE_DEADLINE_MS = 30_000;
+// Refinement runs in the background behind an instant local-rules answer and is
+// truly cancelled at the deadline, so it can afford to wait for a slow GPU.
+const ON_DEVICE_DEADLINE_MS = 60_000;
 const CLOUD_DEADLINE_MS = 40_000;
 
 function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -129,16 +133,34 @@ function onDeviceAllowed(): boolean {
   return Date.now() >= onDeviceCooldownUntil;
 }
 
-async function withGpuPriority<T>(run: () => Promise<T>): Promise<T> {
+async function withGpuPriority<T>(
+  run: () => Promise<T>,
+  deadlineMs: number
+): Promise<T> {
   onDeviceInFlight += 1;
+  // A real cancel, not just a timer: aborting stops the generation inside
+  // Chrome so it cannot hold the on-device model after we stop waiting.
+  const controller = new AbortController();
+  activeOnDeviceCall = controller;
+  setOnDeviceAbortSignal(controller.signal);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, deadlineMs);
   try {
-    return await run();
+    return await withDeadline(run(), deadlineMs + 250);
   } catch (err) {
-    if (String(err).includes('INFERENCE_DEADLINE_EXCEEDED')) {
+    // Only a real deadline miss trips the breaker, not a preempted call.
+    if (timedOut || String(err).includes('INFERENCE_DEADLINE_EXCEEDED')) {
       onDeviceCooldownUntil = Date.now() + ON_DEVICE_COOLDOWN_MS;
     }
     throw err;
   } finally {
+    clearTimeout(timer);
+    controller.abort();
+    if (activeOnDeviceCall === controller) activeOnDeviceCall = null;
+    setOnDeviceAbortSignal(undefined);
     onDeviceInFlight = Math.max(0, onDeviceInFlight - 1);
   }
 }
@@ -156,6 +178,11 @@ interface InferenceJob {
 }
 const inferenceQueue: InferenceJob[] = [];
 let inferenceBusy = false;
+let runningBackground = false;
+// Set when a person's request arrives mid background job: that job stops
+// using models and finishes on local rules so the person is served now.
+let backgroundPreempted = false;
+let activeOnDeviceCall: AbortController | null = null;
 
 function pumpInferenceQueue(): void {
   if (inferenceBusy) return;
@@ -165,6 +192,8 @@ function pumpInferenceQueue(): void {
   const job = inferenceQueue.splice(idx, 1)[0];
   if (!job) return;
   inferenceBusy = true;
+  runningBackground = job.background;
+  backgroundPreempted = false;
   job
     .run()
     .then(job.resolve, job.reject)
@@ -179,6 +208,10 @@ function enqueueInference<T>(
   background = false
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    if (!background && inferenceBusy && runningBackground) {
+      backgroundPreempted = true;
+      activeOnDeviceCall?.abort();
+    }
     inferenceQueue.push({
       run,
       resolve: resolve as (v: unknown) => void,
@@ -715,28 +748,36 @@ async function runCitizenDistress(
   options: EngineOptions = {}
 ): Promise<DistressResult> {
   const rt = getFirebaseRuntime();
-  const useModels = !options.localOnly;
+  const modelsAllowed = () =>
+    !options.localOnly && !(options.background && backgroundPreempted);
   const telemetryEvents: TelemetryRecord[] = [];
   const rawBytes = byteLength(rawInput);
 
   // --- STAGE 1: ONLY_ON_DEVICE PII Privacy Vault ---
-  const t0 = performance.now();
+  let t0 = performance.now();
   let redactedText = rawInput;
   let piiRedactedTypes: string[] = [];
   let vaultSource: InferenceSource = 'SANDBOX_SIM';
 
   let removedSpans: string[] = [];
-  if (useModels && rt.privacyVaultModel && onDeviceAllowed()) {
+  // Wait for the model to be loaded before starting any deadline. If it cannot
+  // be loaded, skip on-device attempts for a while instead of timing out twice.
+  if (modelsAllowed() && rt.privacyVaultModel && onDeviceAllowed()) {
+    const tWarm = performance.now();
+    const warm = await warmOnDeviceModel();
+    console.info(`[ZeroBar] on-device model ${warm ? 'ready' : 'unavailable'} (waited ${elapsedMs(tWarm)} ms)`);
+    if (!warm) onDeviceCooldownUntil = Date.now() + ON_DEVICE_COOLDOWN_MS;
+  }
+  t0 = performance.now(); // latency measures the scrub, not the model load
+  if (modelsAllowed() && rt.privacyVaultModel && onDeviceAllowed()) {
     try {
       const piiPrompt = `You are an on-device privacy firewall for emergency reports. List every personal identifier in the report: full names of people, SSNs, phone numbers, street addresses with a house number, and medical or patient ID numbers. Copy each one exactly as written. Do not list ages, medical conditions, hazards, landmarks or place names without a house number.
-Return ONLY JSON: {"pii":[{"text":"exact text","type":"PERSON_NAME|SSN|PHONE|EXACT_ADDRESS|MEDICAL_ID"}]}
+Return ONLY minified JSON on one line, no markdown: {"pii":[{"text":"exact text","type":"PERSON_NAME|SSN|PHONE|EXACT_ADDRESS|MEDICAL_ID"}]}
 Report: ${rawInput}`;
       const vaultModel = rt.privacyVaultModel;
-      const res = await withGpuPriority(() =>
-        withDeadline(
-          vaultModel.generateContent(piiPrompt),
-          ON_DEVICE_DEADLINE_MS
-        )
+      const res = await withGpuPriority(
+        () => vaultModel.generateContent(piiPrompt),
+        ON_DEVICE_DEADLINE_MS
       );
       const parsed = extractJsonBlock<{
         pii: Array<{ text?: unknown; type?: unknown }>;
@@ -748,8 +789,10 @@ Report: ${rawInput}`;
         removedSpans = applied.removed;
         vaultSource = mapSdkSource(res.response.inferenceSource, 'ON_DEVICE');
       }
-    } catch {
+      console.info(`[ZeroBar] vault ran ${vaultSource} in ${elapsedMs(t0)} ms`);
+    } catch (err) {
       // On-device model unavailable: the rules scrubber below does the work
+      console.info(`[ZeroBar] vault fell back to rules after ${elapsedMs(t0)} ms:`, String(err));
     }
   }
 
@@ -801,20 +844,22 @@ Report: ${rawInput}`;
     ? 'PREFER_ON_DEVICE'
     : 'ONLY_ON_DEVICE';
 
-  if (useModels && triageModel && (node.online || onDeviceAllowed())) {
+  if (modelsAllowed() && triageModel && (node.online || onDeviceAllowed())) {
     try {
-      const triagePrompt = `Compress this emergency report into an ultra-compact P2P mesh triage beacon (<350 bytes JSON) plus 3 short immediate survival steps for the people on scene.
-Sector: ${node.sectorLabel}
-Report: ${redactedText}
-Rules: "sum" is one PII-free line of at most 95 characters. "med" and "haz" are at most 3 short UPPER_SNAKE_CASE tags each. "ppl" is the number of people affected. Each survival step is one sentence of at most 14 words.
-Return ONLY JSON:
-{"payload":{"sev":"CRITICAL|HIGH|MODERATE|LOW","cat":"MEDICAL|TRAPPED|INFRASTRUCTURE|FIRE_HAZARD|WATER_FOOD|OTHER","ppl":1,"med":["TAG"],"haz":["TAG"],"loc":"short sector","sum":"<=95 char PII-free summary"},"survivalSteps":["step1","step2","step3"]}`;
+      // Kept short on purpose: Gemini Nano writes only a few tokens per second
+      // on a busy laptop, so every extra output token costs real seconds.
+      const triagePrompt = `Emergency report from ${node.sectorLabel}:
+${redactedText}
 
-      const res = await withGpuPriority(() =>
-        withDeadline(
-          triageModel.generateContent(triagePrompt),
-          node.online ? CLOUD_DEADLINE_MS : ON_DEVICE_DEADLINE_MS
-        )
+Write a triage beacon as minified JSON on one line, no markdown.
+payload.sev: CRITICAL, HIGH, MODERATE or LOW. payload.cat: MEDICAL, TRAPPED, INFRASTRUCTURE, FIRE_HAZARD, WATER_FOOD or OTHER.
+payload.sum: one line, max 12 words, no personal data. payload.med and payload.haz: at most 2 UPPER_SNAKE_CASE tags each (empty list if none). payload.ppl: people affected. payload.loc: the sector, max 4 words.
+survivalSteps: exactly 2 steps for the people on scene, max 9 words each.
+Shape: {"payload":{"sev":"","cat":"","ppl":1,"med":[],"haz":[],"loc":"","sum":""},"survivalSteps":["",""]}`;
+
+      const res = await withGpuPriority(
+        () => triageModel.generateContent(triagePrompt),
+        node.online ? CLOUD_DEADLINE_MS : ON_DEVICE_DEADLINE_MS
       );
       const parsed = extractJsonBlock<{
         payload: Omit<CompactBeaconPayload, 'ts'>;
@@ -839,8 +884,10 @@ Return ONLY JSON:
           node.online ? 'IN_CLOUD' : 'ON_DEVICE'
         );
       }
-    } catch {
+      console.info(`[ZeroBar] triage ran ${triageSource} in ${elapsedMs(t1)} ms`);
+    } catch (err) {
       // Fall through to local deterministic engine
+      console.info(`[ZeroBar] triage fell back to rules after ${elapsedMs(t1)} ms:`, String(err));
     }
   }
 
