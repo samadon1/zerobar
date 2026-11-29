@@ -78,7 +78,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
 
   if (!open) return null;
 
-  const cloudModel = capabilities?.cloudModel || 'gemini-2.5-flash';
+  const cloudModel = capabilities?.cloudModel || 'gemini-3.5-flash-lite';
   const edgeAiLabel =
     capabilities?.chromeBuiltInAI === 'AVAILABLE'
       ? 'Chrome Nano HW Ready'

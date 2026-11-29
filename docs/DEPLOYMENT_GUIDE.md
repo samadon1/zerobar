@@ -79,7 +79,7 @@ VITE_FIREBASE_APP_CHECK_SITE_KEY=6Lc...recaptcha_v3_site_key
 VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN=true
 
 # Cloud Gemini Model
-VITE_GEMINI_CLOUD_MODEL=gemini-2.5-flash
+VITE_GEMINI_CLOUD_MODEL=gemini-3.5-flash-lite
 ```
 > **Note:** Before deploying to production for judges who visit the public URL, set `VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN=false` (so public visitors attest seamlessly via reCAPTCHA v3 without needing your local debug token) and rebuild!
 

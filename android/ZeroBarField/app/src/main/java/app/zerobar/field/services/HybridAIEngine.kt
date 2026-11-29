@@ -67,7 +67,7 @@ data class FieldNodeUiState(
  *    (and full emulator fallback when AICore hardware is absent).
  * 2. **Stage 2 (`PREFER_ON_DEVICE`):** Compresses PII-free distress text into a `<400B`
  *    [CompactBeaconPayload] + 3 immediate offline survival steps, preferring on-device AICore
- *    and falling back to Cloud `gemini-2.5-flash` when online while inspecting `response.inferenceSource`.
+ *    and falling back to Cloud `gemini-3.5-flash-lite` when online while inspecting `response.inferenceSource`.
  * 3. **Firestore Offline Sync:** Writes strictly PII-free payloads via [TriageBeacon.toFirestoreMap]
  *    to `rooms/{roomId}/beacons/{id}` and subscribes to `rooms/{roomId}/briefs` for HQ directives.
  */
@@ -459,7 +459,7 @@ class HybridAIEngine : ViewModel() {
     // ========================================================================
 
     companion object {
-        private const val CLOUD_MODEL_NAME = "gemini-2.5-flash"
+        private const val CLOUD_MODEL_NAME = "gemini-3.5-flash-lite"
 
         @Volatile
         var isFirebaseReady: Boolean = false

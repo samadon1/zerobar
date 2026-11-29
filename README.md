@@ -60,7 +60,7 @@ ZeroBar assigns **three distinct `InferenceMode` configurations** across Web (`s
 | Stage | Firebase AI Logic Mode | Why This Mode Is Essential |
 | :--- | :--- | :--- |
 | **1. PII Privacy Vault** | `InferenceMode.ONLY_ON_DEVICE` | Strictly scrubs names, SSNs, phone numbers, exact house numbers, and medical IDs locally on-device (Chrome Gemini Nano / Apple Foundation Models / Android AICore). Raw PII (`rawInputLocalOnly`) mathematically never leaves the citizen's device. |
-| **2. Edge Triage & Survival Coach** | `InferenceMode.PREFER_ON_DEVICE` | Compresses panicked multi-sentence voice/text (any language) into a **`<400-byte` structured JSON Triage Beacon** (88% to 99.2% byte reduction for P2P mesh gossip) and gives 3 immediate offline first-aid steps in ~150ms. Falls back seamlessly to Cloud Gemini (`gemini-2.5-flash`) when online on unsupported runtimes. |
+| **2. Edge Triage & Survival Coach** | `InferenceMode.PREFER_ON_DEVICE` | Compresses panicked multi-sentence voice/text (any language) into a **`<400-byte` structured JSON Triage Beacon** (88% to 99.2% byte reduction for P2P mesh gossip) and gives 3 immediate offline first-aid steps in ~150ms. Falls back seamlessly to Cloud Gemini (`gemini-3.5-flash-lite`) when online on unsupported runtimes. |
 | **3. Cloud Incident Commander** | `InferenceMode.ONLY_IN_CLOUD` | Triggered when a **Relay Mule** crosses into the cellular Uplink Ridge. Fuses dozens of PII-free beacons + optional hazard photos (`InlineDataPart`), resolves conflicting eyewitness reports, and generates compact **`<1KB` Tactical Directives** pushed back via Firestore so relays carry rescue orders *back* into the dead zone. |
 
 ---

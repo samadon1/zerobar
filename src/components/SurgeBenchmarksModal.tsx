@@ -242,7 +242,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
                   {metrics.localNpuTurns.toLocaleString()}
                 </div>
                 <p className="text-[11.5px] text-[#8A919E] leading-relaxed">
-                  50 local turns/citizen at <strong className="text-[#D1D5DB] font-medium">42-165 ms</strong> latency via{' '}
+                  50 local turns/citizen at <strong className="text-[#D1D5DB] font-medium">0 ms network</strong> latency via{' '}
                   <code className="text-[#B7E852] text-[10.5px]">ONLY_ON_DEVICE</code> +{' '}
                   <code className="text-[#F2B84B] text-[10.5px]">PREFER_ON_DEVICE</code>.
                 </p>
@@ -277,7 +277,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
               </div>
               <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] tabular-nums">
                 <span className="text-[#8A919E]">
-                  {capabilities?.cloudModel || 'gemini-2.5-flash'}
+                  {capabilities?.cloudModel || 'gemini-3.5-flash-lite'}
                 </span>
                 <span className="text-[#F2B84B] font-medium">
                   20:1 Mule Batch

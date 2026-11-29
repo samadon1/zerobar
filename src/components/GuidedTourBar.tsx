@@ -31,7 +31,7 @@ export const STORY_TOUR_CHAPTERS: readonly TourChapterMeta[] = [
     title: 'Sub-305B Beacons & WebRTC Data-Mule Sweep',
     modeBadge: 'PREFER_ON_DEVICE',
     caption:
-      'PREFER_ON_DEVICE compresses SOS reports by 68% into <305B JSON beacons as RELAY-MULE-01 glides across Golden Gate scooping all 3 sectors peer-to-peer.',
+      'On-device triage structures each SOS into a <305B JSON beacon as RELAY-MULE-01 glides across Golden Gate scooping all 3 sectors peer-to-peer.',
     voiceScript:
       'Chapter 2: WebRTC Peer-to-Peer Relay. PREFER ON DEVICE compresses crisis reports into sub-305-byte beacons as Relay Mule 01 sweeps the Golden Gate blackout zone.',
     durationMs: 10000,
@@ -42,7 +42,7 @@ export const STORY_TOUR_CHAPTERS: readonly TourChapterMeta[] = [
     title: 'App Check Cloud Gemini Swarm Fusion & Downlink',
     modeBadge: 'ONLY_IN_CLOUD',
     caption:
-      'Crossing Uplink Ridge fires ONLY_IN_CLOUD Gemini 2.5 Flash to fuse multi-node beacons, resolve bridge contradictions, and relay <1KB directives back.',
+      'Crossing Uplink Ridge fires ONLY_IN_CLOUD Cloud Gemini to fuse multi-node beacons, resolve bridge contradictions, and relay <1KB directives back.',
     voiceScript:
       'Chapter 3: Cloud Gemini Swarm Fusion. Crossing Uplink Ridge triggers ONLY IN CLOUD Gemini to fuse all three beacons, resolve the Harbor Bridge route contradiction, and carry tactical directives back.',
     durationMs: 11000,

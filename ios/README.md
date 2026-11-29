@@ -4,7 +4,7 @@ Native iOS 18+ / iOS 26 tactical field client for **ZeroBar** that pairs directl
 
 ### Hybrid AI Architecture (Apple Platforms)
 - **Stage 1 — `ONLY_ON_DEVICE` (Apple Foundation Models):** Runs local PII redaction (names, SSNs, phone numbers, exact house numbers, medical IDs) before any data leaves memory. Includes a deterministic zero-network regex fallback so iOS Simulator and non-Apple-Intelligence devices preserve the exact same privacy invariant.
-- **Stage 2 — `PREFER_ON_DEVICE` (Hybrid Triage & Survival Coach):** Compresses redacted distress input into a `<400B` `CompactBeaconPayload` and generates 3 immediate offline survival steps, preferring on-device Apple Foundation Models in 0-Bar Airplane Mode and falling back to Cloud Gemini (`gemini-2.5-flash`) via **Firebase AI Logic** when online.
+- **Stage 2 — `PREFER_ON_DEVICE` (Hybrid Triage & Survival Coach):** Compresses redacted distress input into a `<400B` `CompactBeaconPayload` and generates 3 immediate offline survival steps, preferring on-device Apple Foundation Models in 0-Bar Airplane Mode and falling back to Cloud Gemini (`gemini-3.5-flash-lite`) via **Firebase AI Logic** when online.
 - **Privacy Invariant at the Type Layer:** `TriageBeacon.rawInputLocalOnly` is omitted from `CodingKeys`, making it physically impossible for `Firestore.Encoder` to transmit raw citizen text to the cloud.
 - **Firebase App Check & Offline Firestore:** Uses `AppCheckDebugProviderFactory` in `DEBUG` builds and `AppAttestProvider` in `RELEASE` builds, with `PersistentCacheSettings()` enabled so beacons queued during a 0-Bar blackout auto-sync on first uplink.
 

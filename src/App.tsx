@@ -38,8 +38,12 @@ import type {
 } from './types/mesh';
 import {
   detectDeviceCapabilities,
+  aliasLocalVaultSpans,
+  getLocalVaultSpans,
   processCitizenDistress,
+  processCitizenDistressProgressive,
   runCloudSwarmCommander,
+  type DistressResult,
   type DeviceCapabilityStatus,
 } from './services/hybridEngine';
 import {
@@ -143,7 +147,49 @@ function formatBeaconHeadline(b: TriageBeacon): {
  * Visually strikes through PII tokens in the Local-Only Raw Input panel
  * so judges immediately see what ONLY_ON_DEVICE scrubbed before broadcast.
  */
-function renderRedactedPiiText(raw: string): React.ReactNode[] {
+function renderRedactedPiiText(
+  raw: string,
+  removedSpans?: string[]
+): React.ReactNode[] {
+  // Preferred path: strike through exactly what the vault removed on this
+  // device (model spans + rules guard), as recorded by the engine in memory.
+  if (removedSpans && removedSpans.length > 0) {
+    const ranges: Array<[number, number]> = [];
+    for (const span of removedSpans) {
+      if (!span) continue;
+      let from = raw.indexOf(span);
+      while (from !== -1) {
+        ranges.push([from, from + span.length]);
+        from = raw.indexOf(span, from + span.length);
+      }
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged: Array<[number, number]> = [];
+    for (const r of ranges) {
+      const last = merged[merged.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else merged.push([r[0], r[1]]);
+    }
+    if (merged.length > 0) {
+      const out: React.ReactNode[] = [];
+      let cursor = 0;
+      for (const [start, end] of merged) {
+        if (start > cursor) out.push(raw.slice(cursor, start));
+        out.push(
+          <span
+            key={`${start}-${end}`}
+            className="line-through decoration-[#E85D4A] text-[#F5A396] bg-[#E85D4A]/15 px-1 rounded"
+          >
+            {raw.slice(start, end)}
+          </span>
+        );
+        cursor = end;
+      }
+      if (cursor < raw.length) out.push(raw.slice(cursor));
+      return out;
+    }
+  }
+
   const piiRegex =
     /(\b\d{3}-\d{2}-\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b|Med(?:ical)?\s*ID\s*#?\s*[\w-]+|\b\d{2,5}\s+[A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd)\b|(?:my name is|soy|nurse|husband)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi;
 
@@ -221,6 +267,7 @@ export default function App() {
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>();
 
   const [isProcessingEdge, setIsProcessingEdge] = useState(false);
+  const [isUpgradingSeed, setIsUpgradingSeed] = useState(false);
   const [isRunningCloud, setIsRunningCloud] = useState(false);
   const [isSimulatingQuake, setIsSimulatingQuake] = useState(false);
   const [isPatrolling, setIsPatrolling] = useState(false);
@@ -241,6 +288,35 @@ export default function App() {
   beaconsRef.current = beacons;
   const briefRef = useRef<CloudIncidentBrief | null>(brief);
   briefRef.current = brief;
+
+  // Swaps a scenario beacon's local-rules preview for the real hybrid result
+  // once Gemini Nano returns. No-op if the scenario was reset in the meantime.
+  const applyRefinedBeacon = useCallback(
+    (previewId: string, refined: DistressResult, preview: DistressResult) => {
+      if (!beaconsRef.current.some((b) => b.id === previewId)) return;
+      const stale = new Set(preview.telemetryEvents.map((t) => t.id));
+      setBeacons((prev) =>
+        prev.map((b) =>
+          b.id === previewId
+            ? {
+                ...b,
+                rawBytes: refined.beacon.rawBytes,
+                piiRedactedTypes: refined.beacon.piiRedactedTypes,
+                payload: refined.beacon.payload,
+                beaconBytes: refined.beacon.beaconBytes,
+                localSurvivalSteps: refined.beacon.localSurvivalSteps,
+                telemetry: refined.beacon.telemetry,
+              }
+            : b
+        )
+      );
+      setTelemetry((prev) => [
+        ...[...refined.telemetryEvents].reverse(),
+        ...prev.filter((t) => !stale.has(t.id)),
+      ]);
+    },
+    []
+  );
 
   // Detect Chrome Gemini Nano + Firebase App Check capabilities & Service Worker status
   useEffect(() => {
@@ -276,13 +352,80 @@ export default function App() {
     hasSeededRef.current = true;
     seedCancelRef.current = false;
 
+    const applySeed = (
+      seededBeacons: TriageBeacon[],
+      seededTelemetry: TelemetryRecord[],
+      generatedBrief: CloudIncidentBrief
+    ) => {
+      const allBeaconIds = seededBeacons.map((b) => b.id);
+      setBeacons(seededBeacons);
+      setTelemetry([generatedBrief.telemetry, ...[...seededTelemetry].reverse()]);
+      setBrief(generatedBrief);
+      setNodes(
+        INITIAL_MESH_NODES.map((n) => {
+          const ownBeacons = seededBeacons
+            .filter((b) => b.originNodeId === n.id)
+            .map((b) => b.id);
+          const held =
+            n.role === 'RELAY_MULE' || n.role === 'COMMAND_GATEWAY'
+              ? allBeaconIds
+              : ownBeacons;
+          const deliveredDirs = generatedBrief.directives
+            .filter((d) => d.targetNodeId === n.id)
+            .map((d) => ({ ...d, deliveredViaRelay: true }));
+          return {
+            ...n,
+            beaconsHeld: held,
+            directivesReceived: deliveredDirs,
+          };
+        })
+      );
+    };
+
     const seedInitialState = async () => {
       try {
-        const seededBeacons: TriageBeacon[] = [];
-        const seededTelemetry: TelemetryRecord[] = [];
-
+        // Pass 1: paint the scenario at once with the deterministic local rules
+        // (labelled "Local rules" in telemetry) so the HUD is never empty.
+        const previewBeacons: TriageBeacon[] = [];
+        const previewTelemetry: TelemetryRecord[] = [];
+        const previewTelemetryIds: string[][] = [];
         for (const preset of CRISIS_PRESETS) {
-          if (seedCancelRef.current) return;
+          const originNode =
+            INITIAL_MESH_NODES.find((n) => n.id === preset.nodeId) ||
+            INITIAL_MESH_NODES[0];
+          const { beacon, telemetryEvents } = await processCitizenDistress(
+            originNode,
+            preset.rawText,
+            undefined,
+            { localOnly: true }
+          );
+          previewBeacons.push({
+            ...beacon,
+            syncedToCloud: true,
+            syncedAt: Date.now(),
+            hops: [originNode.id, 'node-relay', 'node-cmd'],
+          });
+          previewTelemetry.push(...telemetryEvents);
+          previewTelemetryIds.push(telemetryEvents.map((t) => t.id));
+        }
+        const previewBrief = await runCloudSwarmCommander(previewBeacons, {
+          localOnly: true,
+        });
+        if (seedCancelRef.current) return;
+        applySeed(previewBeacons, previewTelemetry, previewBrief);
+
+        // Pass 2: re-run the same reports through real hybrid inference
+        // (Gemini Nano on-device, then Cloud Gemini fusion) and swap each
+        // result in under the same beacon id as it finishes. Beacon upgrades
+        // keep going if a tour starts; they stop once the scenario is reset.
+        setIsUpgradingSeed(true);
+        // Let React commit the preview so beaconsRef reflects it.
+        await new Promise((r) => setTimeout(r, 120));
+        const upgraded: TriageBeacon[] = [];
+        for (let i = 0; i < CRISIS_PRESETS.length; i++) {
+          const preset = CRISIS_PRESETS[i];
+          const previewId = previewBeacons[i].id;
+          if (!beaconsRef.current.some((b) => b.id === previewId)) return;
           const originNode =
             INITIAL_MESH_NODES.find((n) => n.id === preset.nodeId) ||
             INITIAL_MESH_NODES[0];
@@ -290,45 +433,58 @@ export default function App() {
             originNode,
             preset.rawText
           );
-          const syncedBeacon: TriageBeacon = {
-            ...beacon,
+          if (!beaconsRef.current.some((b) => b.id === previewId)) return;
+          aliasLocalVaultSpans(beacon.id, previewId);
+          const stale = new Set(previewTelemetryIds[i]);
+          setBeacons((prev) =>
+            prev.map((b) =>
+              b.id === previewId
+                ? {
+                    ...b,
+                    rawBytes: beacon.rawBytes,
+                    piiRedactedTypes: beacon.piiRedactedTypes,
+                    payload: beacon.payload,
+                    beaconBytes: beacon.beaconBytes,
+                    localSurvivalSteps: beacon.localSurvivalSteps,
+                    telemetry: beacon.telemetry,
+                  }
+                : b
+            )
+          );
+          setTelemetry((prev) => [
+            ...[...telemetryEvents].reverse(),
+            ...prev.filter((t) => !stale.has(t.id)),
+          ]);
+          upgraded.push({ ...previewBeacons[i], ...beacon, id: previewId,
             syncedToCloud: true,
-            syncedAt: Date.now(),
-            hops: [originNode.id, 'node-relay', 'node-cmd'],
-          };
-          seededBeacons.push(syncedBeacon);
-          seededTelemetry.push(...telemetryEvents);
+            syncedAt: previewBeacons[i].syncedAt,
+            hops: previewBeacons[i].hops,
+          });
         }
 
+        // The brief is only replaced if nobody has taken over the scenario.
         if (seedCancelRef.current) return;
-        const generatedBrief = await runCloudSwarmCommander(seededBeacons);
-        if (seedCancelRef.current) return;
-
-        const allBeaconIds = seededBeacons.map((b) => b.id);
-        setBeacons(seededBeacons);
-        setTelemetry([generatedBrief.telemetry, ...seededTelemetry.reverse()]);
-        setBrief(generatedBrief);
-        setNodes(
-          INITIAL_MESH_NODES.map((n) => {
-            const ownBeacons = seededBeacons
-              .filter((b) => b.originNodeId === n.id)
-              .map((b) => b.id);
-            const held =
-              n.role === 'RELAY_MULE' || n.role === 'COMMAND_GATEWAY'
-                ? allBeaconIds
-                : ownBeacons;
-            const deliveredDirs = generatedBrief.directives
+        const realBrief = await runCloudSwarmCommander(upgraded);
+        if (seedCancelRef.current || briefRef.current?.id !== previewBrief.id) {
+          return;
+        }
+        setBrief(realBrief);
+        setTelemetry((prev) => [
+          realBrief.telemetry,
+          ...prev.filter((t) => t.id !== previewBrief.telemetry.id),
+        ]);
+        setNodes((prev) =>
+          prev.map((n) => ({
+            ...n,
+            directivesReceived: realBrief.directives
               .filter((d) => d.targetNodeId === n.id)
-              .map((d) => ({ ...d, deliveredViaRelay: true }));
-            return {
-              ...n,
-              beaconsHeld: held,
-              directivesReceived: deliveredDirs,
-            };
-          })
+              .map((d) => ({ ...d, deliveredViaRelay: true })),
+          }))
         );
       } catch {
         // Non-fatal if user interrupts seed
+      } finally {
+        setIsUpgradingSeed(false);
       }
     };
 
@@ -363,7 +519,14 @@ export default function App() {
     );
     busRef.current = bus;
 
-    const unsubFirestore = subscribeToRoomBeacons(roomId, (remoteBeacons) => {
+    // The default room is shared by every visitor. Only merge beacons synced
+    // during this session (plus a short grace window for a phone paired just
+    // before), so earlier visitors' beacons do not pile up in the queue.
+    const sessionFloor = Date.now() - 90_000;
+    const unsubFirestore = subscribeToRoomBeacons(roomId, (allRemote) => {
+      const remoteBeacons = allRemote.filter(
+        (rb) => (rb.syncedAt ?? 0) >= sessionFloor
+      );
       if (remoteBeacons.length === 0) return;
       setBeacons((prev) => {
         const merged = [...prev];
@@ -759,11 +922,13 @@ export default function App() {
       const bridgePreset =
         CRISIS_PRESETS.find((p) => p.nodeId === 'node-charlie') ||
         CRISIS_PRESETS[0];
-      const { beacon, telemetryEvents } = await processCitizenDistress(
-        charlieNode,
-        bridgePreset.rawText,
-        reconUrl
-      );
+      const { beacon, telemetryEvents } =
+        await processCitizenDistressProgressive(
+          charlieNode,
+          bridgePreset.rawText,
+          reconUrl,
+          applyRefinedBeacon
+        );
       const syncedCharlie: TriageBeacon = {
         ...beacon,
         photoDataUrl: reconUrl,
@@ -864,10 +1029,13 @@ export default function App() {
         const originNode =
           INITIAL_MESH_NODES.find((n) => n.id === preset.nodeId) ||
           INITIAL_MESH_NODES[0];
-        const { beacon, telemetryEvents } = await processCitizenDistress(
-          originNode,
-          preset.rawText
-        );
+        const { beacon, telemetryEvents } =
+          await processCitizenDistressProgressive(
+            originNode,
+            preset.rawText,
+            undefined,
+            applyRefinedBeacon
+          );
         freshBeacons.push({
           ...beacon,
           syncedToCloud: false,
@@ -1182,10 +1350,13 @@ export default function App() {
         const node =
           INITIAL_MESH_NODES.find((n) => n.id === preset.nodeId) ||
           INITIAL_MESH_NODES[0];
-        const { beacon, telemetryEvents } = await processCitizenDistress(
-          node,
-          preset.rawText
-        );
+        const { beacon, telemetryEvents } =
+          await processCitizenDistressProgressive(
+            node,
+            preset.rawText,
+            undefined,
+            applyRefinedBeacon
+          );
         emitted.push(beacon);
         setBeacons((prev) => [beacon, ...prev]);
         setTelemetry((prev) => [...telemetryEvents.reverse(), ...prev]);
@@ -1830,7 +2001,10 @@ export default function App() {
 
                             {/* Struck-through local PII proof */}
                             <p className="text-[11.5px] text-[#8A919E] leading-relaxed">
-                              {renderRedactedPiiText(b.rawInputLocalOnly)}
+                              {renderRedactedPiiText(
+                                b.rawInputLocalOnly,
+                                getLocalVaultSpans(b.id)
+                              )}
                             </p>
 
                             {/* Compact <350B JSON mesh payload */}
@@ -1878,7 +2052,7 @@ export default function App() {
                           t.operation === 'PII_SCRUB_VAULT'
                             ? 'ONLY_ON_DEVICE · PII Scrub'
                             : t.operation === 'TRIAGE_COMPRESS'
-                            ? 'PREFER_ON_DEVICE · Triage'
+                            ? `${t.modeConfigured} · Triage`
                             : t.operation === 'CLOUD_SWARM_FUSION'
                             ? 'ONLY_IN_CLOUD · Fusion'
                             : t.operation;
@@ -1950,7 +2124,7 @@ export default function App() {
               {avgBeaconBytes} B
             </span>
             <span className="text-[11px] font-medium text-[#B7E852] tabular-nums">
-              ↓68%
+              {Math.round((avgBeaconBytes / 400) * 100)}% of budget
             </span>
             <span className="text-[12px] text-[#8A919E]">avg packet</span>
           </div>
@@ -2035,7 +2209,7 @@ export default function App() {
                 data-testid="cloud-recon-vision"
                 onClick={() => void handleTriggerCloudReconVision()}
                 disabled={isRunningCloud}
-                title="Attach FLIR Drone Hazard Recon to CITIZEN-CHARLIE & fuse via Gemini 2.5 Flash Vision (ONLY_IN_CLOUD)"
+                title="Attach FLIR Drone Hazard Recon to CITIZEN-CHARLIE & fuse via Cloud Gemini vision (ONLY_IN_CLOUD)"
                 className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer whitespace-nowrap disabled:opacity-40 ${
                   activeReconBeacon
                     ? 'bg-[#B7E852]/14 hover:bg-[#B7E852]/24 border-[#B7E852]/40 text-[#B7E852]'
@@ -2306,8 +2480,12 @@ export default function App() {
             {capabilities?.appCheckActive ? 'App Check Live' : 'App Check'}
           </span>
           <span className="w-px h-3 bg-white/[0.1] shrink-0" aria-hidden="true" />
-          <span className="text-[11.5px] text-[#8A919E] truncate">
-            Zero PII Egress
+          <span
+            className={`text-[11.5px] truncate ${
+              isUpgradingSeed ? 'text-[#B7E852] animate-pulse' : 'text-[#8A919E]'
+            }`}
+          >
+            {isUpgradingSeed ? 'Running live inference…' : 'Zero PII Egress'}
           </span>
         </div>
 

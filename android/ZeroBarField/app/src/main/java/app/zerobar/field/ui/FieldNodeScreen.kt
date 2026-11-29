@@ -517,7 +517,7 @@ private fun ZeroBarOfflineToggleCard(
                     text = if (isOffline) {
                         "Strictly ONLY_ON_DEVICE AICore • Queuing beacons offline"
                     } else {
-                        "PREFER_ON_DEVICE + Gemini 2.5 Flash • Firestore auto-sync"
+                        "PREFER_ON_DEVICE + Cloud Gemini • Firestore auto-sync"
                     },
                     color = TextMuted,
                     fontSize = 11.sp

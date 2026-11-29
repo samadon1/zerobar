@@ -193,17 +193,32 @@ export const InferenceBadge: React.FC<{
   source: TelemetryRecord['inferenceSource'];
   latencyMs?: number;
 }> = ({ mode, source, latencyMs }) => {
-  const isCloud = mode === 'ONLY_IN_CLOUD' || source === 'IN_CLOUD';
-  const dotClass = isCloud ? 'bg-[#F2B84B]' : 'bg-[#B7E852]';
+  // The badge reports where the tokens actually ran (response.inferenceSource),
+  // not just the mode that was requested.
+  void mode;
+  const dotClass =
+    source === 'IN_CLOUD'
+      ? 'bg-[#F2B84B]'
+      : source === 'ON_DEVICE'
+      ? 'bg-[#B7E852]'
+      : 'bg-[#8A919E]';
   const label =
-    mode === 'ONLY_ON_DEVICE'
-      ? 'On-Device Vault'
-      : mode === 'PREFER_ON_DEVICE'
-      ? 'Edge Triage'
-      : 'Cloud Gemini';
+    source === 'IN_CLOUD'
+      ? 'Cloud Gemini'
+      : source === 'ON_DEVICE'
+      ? 'Gemini Nano'
+      : 'Local rules';
+  const title =
+    source === 'IN_CLOUD'
+      ? 'inferenceSource: IN_CLOUD'
+      : source === 'ON_DEVICE'
+      ? 'inferenceSource: ON_DEVICE'
+      : 'No model ran: deterministic local fallback';
 
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[11px] text-[#D1D5DB] tabular-nums whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[11px] text-[#D1D5DB] tabular-nums whitespace-nowrap"
+      title={title}
+    >
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
       <span>{label}</span>
       {latencyMs !== undefined && (

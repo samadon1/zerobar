@@ -1,10 +1,17 @@
 import React, { useEffect, useRef } from 'react';
+import { isOnDeviceInferenceActive } from '../services/hybridEngine';
 import {
   Map as MapLibreMap,
   Marker as MapLibreMarker,
+  setWorkerUrl,
   type GeoJSONSource,
 } from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+// MapLibre 6 ships its worker as a separate module and looks for it next to
+// its own bundle. Vite hashes and relocates files, so hand it the real URL.
+setWorkerUrl(maplibreWorkerUrl);
 import type { MeshNode, NodeRole, PacketFlight, TriageBeacon } from '../types/mesh';
 import { distanceBetween, lngLatToXy, xyToLngLat } from '../data/presets';
 
@@ -1278,8 +1285,16 @@ export const SwarmMapCanvas: React.FC<SwarmMapCanvasProps> = ({
 
       // Start lightweight 60fps WebGL pulse animation loop along active in-range P2P links
       let hadPulses = false;
+      let lastPulseFrame = 0;
       const animatePulses = (now: number) => {
         if (!styleLoadedRef.current || mapRef.current !== map) return;
+        // Each setData repaints the whole map. While Gemini Nano is running on
+        // the same GPU, tick the pulses slowly so inference is not starved.
+        if (isOnDeviceInferenceActive() && now - lastPulseFrame < 700) {
+          pulseRafRef.current = window.requestAnimationFrame(animatePulses);
+          return;
+        }
+        lastPulseFrame = now;
         const pulseSrc = map.getSource('signal-pulses-source') as
           | GeoJSONSource
           | undefined;

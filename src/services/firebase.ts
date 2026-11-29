@@ -23,6 +23,7 @@ import {
   getGenerativeModel,
   GoogleAIBackend,
   InferenceMode,
+  Schema,
   type AI,
   type GenerativeModel,
 } from 'firebase/ai';
@@ -38,7 +39,83 @@ const firebaseConfig = {
 };
 
 export const CLOUD_MODEL_NAME =
-  import.meta.env.VITE_GEMINI_CLOUD_MODEL || 'gemini-2.5-flash';
+  import.meta.env.VITE_GEMINI_CLOUD_MODEL || 'gemini-3.5-flash-lite';
+
+const SEVERITIES = ['CRITICAL', 'HIGH', 'MODERATE', 'LOW'];
+const CATEGORIES = [
+  'MEDICAL',
+  'TRAPPED',
+  'INFRASTRUCTURE',
+  'FIRE_HAZARD',
+  'WATER_FOOD',
+  'OTHER',
+];
+
+// Structured-output schemas. The same schema constrains Gemini Nano on-device
+// (responseConstraint) and Cloud Gemini (responseSchema), so both sides of the
+// hybrid split return the same shape.
+const VAULT_SCHEMA = Schema.object({
+  properties: {
+    pii: Schema.array({
+      maxItems: 12,
+      items: Schema.object({
+        properties: {
+          text: Schema.string(),
+          type: Schema.enumString({
+            enum: ['PERSON_NAME', 'SSN', 'PHONE', 'EXACT_ADDRESS', 'MEDICAL_ID'],
+          }),
+        },
+      }),
+    }),
+  },
+});
+
+const TRIAGE_SCHEMA = Schema.object({
+  properties: {
+    payload: Schema.object({
+      properties: {
+        sev: Schema.enumString({ enum: SEVERITIES }),
+        cat: Schema.enumString({ enum: CATEGORIES }),
+        ppl: Schema.integer(),
+        med: Schema.array({ items: Schema.string(), maxItems: 4 }),
+        haz: Schema.array({ items: Schema.string(), maxItems: 4 }),
+        loc: Schema.string(),
+        sum: Schema.string(),
+      },
+    }),
+    survivalSteps: Schema.array({ items: Schema.string(), maxItems: 3 }),
+  },
+});
+
+const BRIEF_SCHEMA = Schema.object({
+  properties: {
+    executiveSummary: Schema.string(),
+    incidents: Schema.array({
+      items: Schema.object({
+        properties: {
+          id: Schema.string(),
+          title: Schema.string(),
+          severity: Schema.enumString({ enum: SEVERITIES }),
+          mergedBeaconIds: Schema.array({ items: Schema.string() }),
+          estimatedPeople: Schema.integer(),
+          sector: Schema.string(),
+          actionPlan: Schema.string(),
+          contradictionResolved: Schema.string(),
+        },
+        optionalProperties: ['contradictionResolved'],
+      }),
+    }),
+    directives: Schema.array({
+      items: Schema.object({
+        properties: {
+          targetNodeId: Schema.string(),
+          targetCallsign: Schema.string(),
+          message: Schema.string(),
+        },
+      }),
+    }),
+  },
+});
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
@@ -55,6 +132,8 @@ export interface FirebaseRuntime {
   privacyVaultModel: GenerativeModel | null;
   /** Prefers on-device Gemini Nano for offline triage; falls back to Cloud Gemini */
   edgeTriageModel: GenerativeModel | null;
+  /** Same triage task pinned on-device, used for nodes at 0 bars so no request can leave */
+  edgeTriageOfflineModel: GenerativeModel | null;
   /** Exclusively Cloud Gemini for multimodal swarm fusion & contradiction resolution */
   cloudCommanderModel: GenerativeModel | null;
   appCheckActive: boolean;
@@ -73,6 +152,7 @@ export function getFirebaseRuntime(): FirebaseRuntime {
       ai: null,
       privacyVaultModel: null,
       edgeTriageModel: null,
+      edgeTriageOfflineModel: null,
       cloudCommanderModel: null,
       appCheckActive: false,
     };
@@ -136,9 +216,19 @@ export function getFirebaseRuntime(): FirebaseRuntime {
   // Firebase AI Logic — GoogleAIBackend (Gemini Developer API + Chrome Gemini Nano)
   const ai = getAI(app, { backend: new GoogleAIBackend() });
 
+  // Chrome's Prompt API wants the expected languages declared up front.
+  const onDeviceText = {
+    expectedInputs: [{ type: 'text' as const, languages: ['en'] }],
+    expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
+  };
+
   // 1. ONLY_ON_DEVICE: Hard privacy boundary for local PII redaction
   const privacyVaultModel = getGenerativeModel(ai, {
     mode: InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: {
+      createOptions: onDeviceText,
+      promptOptions: { responseConstraint: VAULT_SCHEMA },
+    },
   });
 
   // 2. PREFER_ON_DEVICE: Fast offline field triage compression & survival guidance
@@ -146,6 +236,25 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     mode: InferenceMode.PREFER_ON_DEVICE,
     inCloudParams: {
       model: CLOUD_MODEL_NAME,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: TRIAGE_SCHEMA,
+      },
+    },
+    onDeviceParams: {
+      createOptions: onDeviceText,
+      promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+    },
+  });
+
+  // 2b. The same triage task pinned on-device for nodes at 0 bars. PREFER_ON_DEVICE
+  // would fall back to the cloud if the local model failed, which a blackout node
+  // must never attempt.
+  const edgeTriageOfflineModel = getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: {
+      createOptions: onDeviceText,
+      promptOptions: { responseConstraint: TRIAGE_SCHEMA },
     },
   });
 
@@ -154,6 +263,10 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     mode: InferenceMode.ONLY_IN_CLOUD,
     inCloudParams: {
       model: CLOUD_MODEL_NAME,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: BRIEF_SCHEMA,
+      },
     },
   });
 
@@ -164,6 +277,7 @@ export function getFirebaseRuntime(): FirebaseRuntime {
     ai,
     privacyVaultModel,
     edgeTriageModel,
+    edgeTriageOfflineModel,
     cloudCommanderModel,
     appCheckActive,
   };

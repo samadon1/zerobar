@@ -4,7 +4,7 @@
  *
  * Exported as `image/jpeg` (quality 0.82, guaranteed < 28 KB) so it attaches
  * directly as a valid Firebase AI Logic multimodal `InlineDataPart` for
- * `InferenceMode.ONLY_IN_CLOUD` (Gemini 2.5 Flash vision fusion).
+ * `InferenceMode.ONLY_IN_CLOUD` (Cloud Gemini vision fusion).
  */
 
 let cachedReconDataUrl: string | null = null;

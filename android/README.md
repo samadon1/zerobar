@@ -4,7 +4,7 @@ Native Android (API 26+ / Android 14–15 AICore) tactical field client for **Ze
 
 ### Hybrid AI Architecture (Android Platform)
 - **Stage 1 — `ONLY_ON_DEVICE` (AICore Gemini Nano):** Uses `com.google.firebase:firebase-ai-ondevice` with `OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE)` to scrub full names, SSNs, phone numbers, exact house numbers, and medical IDs locally in RAM before any packet is built. Paired with a deterministic local regex safety guard and full offline emulator fallback so raw PII **never** touches the network.
-- **Stage 2 — `PREFER_ON_DEVICE` (Hybrid Triage & Survival Coach):** Uses `OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)` with `gemini-2.5-flash` cloud fallback to compress redacted reports into `<400B` `CompactBeaconPayload` packets + 3 offline survival steps, inspecting `response.inferenceSource` (`ON_DEVICE` vs `IN_CLOUD`).
+- **Stage 2 — `PREFER_ON_DEVICE` (Hybrid Triage & Survival Coach):** Uses `OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)` with `gemini-3.5-flash-lite` cloud fallback to compress redacted reports into `<400B` `CompactBeaconPayload` packets + 3 offline survival steps, inspecting `response.inferenceSource` (`ON_DEVICE` vs `IN_CLOUD`).
 - **Privacy Invariant at the Model & Rules Layer:** `TriageBeacon.rawInputLocalOnly` is annotated `@get:Exclude` and omitted from `TriageBeacon.toFirestoreMap()`, matching the database-layer guard in `firestore.rules` 100%.
 - **Firebase App Check & Offline Firestore:** Installs `DebugAppCheckProviderFactory` in debug builds and `PlayIntegrityAppCheckProviderFactory` in release builds, with Firestore `PersistentCacheSettings` enabled for seamless 0-Bar queue-and-flush sync.
 
@@ -32,7 +32,7 @@ Native Android (API 26+ / Android 14–15 AICore) tactical field client for **Ze
   2. Open **Settings → Developer options → AICore Settings** and enable **Enable AICore Persistent**.
   3. Launch `ZeroBarField` with Airplane Mode ON: `InferenceMode.ONLY_ON_DEVICE` and `InferenceMode.PREFER_ON_DEVICE` execute natively on Gemini Nano (`AICORE NANO` mint badge).
 - **Android Studio Emulator (API 34/35):**
-  - Standard emulators without AICore hardware automatically fall back in Stage 1 to the deterministic local regex PII vault (`LOCAL_VAULT` badge — zero network bytes) and in Stage 2 to `gemini-2.5-flash` when online (`IN_CLOUD` badge) or local triage when in 0-Bar Mode.
+  - Standard emulators without AICore hardware automatically fall back in Stage 1 to the deterministic local regex PII vault (`LOCAL_VAULT` badge — zero network bytes) and in Stage 2 to `gemini-3.5-flash-lite` when online (`IN_CLOUD` badge) or local triage when in 0-Bar Mode.
 
 ### 4. Register Firebase App Check Debug Token (Play Integrity Ready)
 1. Run the `debug` build once and filter **Logcat** for `DebugAppCheckProvider`:

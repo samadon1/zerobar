@@ -96,7 +96,7 @@ public final class HybridAIEngine: ObservableObject {
     @Published public private(set) var latestBriefSummary: String?
     @Published public private(set) var statusBanner: String = "0-Bar Ready • Local Privacy Vault Armed"
 
-    private let cloudModelName = "gemini-2.5-flash"
+    private let cloudModelName = "gemini-3.5-flash-lite"
 
     #if canImport(FirebaseFirestore)
     private var briefsListener: ListenerRegistration?
