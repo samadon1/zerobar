@@ -80,6 +80,8 @@ export interface EngineOptions {
    * the first frame instantly; the caller then re-runs with real inference.
    */
   localOnly?: boolean;
+  /** Background work (demo seed refinement) that yields to user-initiated runs. */
+  background?: boolean;
 }
 
 /**
@@ -146,11 +148,45 @@ async function withGpuPriority<T>(run: () => Promise<T>): Promise<T> {
  * chained here so each call's deadline measures its own work, not time spent
  * queued behind another beacon.
  */
-let inferenceChain: Promise<unknown> = Promise.resolve();
-function enqueueInference<T>(run: () => Promise<T>): Promise<T> {
-  const next = inferenceChain.then(run, run);
-  inferenceChain = next.catch(() => undefined);
-  return next;
+interface InferenceJob {
+  run: () => Promise<unknown>;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+  background: boolean;
+}
+const inferenceQueue: InferenceJob[] = [];
+let inferenceBusy = false;
+
+function pumpInferenceQueue(): void {
+  if (inferenceBusy) return;
+  // Something a person just asked for goes ahead of background seed refinement.
+  let idx = inferenceQueue.findIndex((j) => !j.background);
+  if (idx === -1) idx = 0;
+  const job = inferenceQueue.splice(idx, 1)[0];
+  if (!job) return;
+  inferenceBusy = true;
+  job
+    .run()
+    .then(job.resolve, job.reject)
+    .finally(() => {
+      inferenceBusy = false;
+      pumpInferenceQueue();
+    });
+}
+
+function enqueueInference<T>(
+  run: () => Promise<T>,
+  background = false
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    inferenceQueue.push({
+      run,
+      resolve: resolve as (v: unknown) => void,
+      reject,
+      background,
+    });
+    pumpInferenceQueue();
+  });
 }
 
 /**
@@ -261,6 +297,8 @@ function rulesMatchedSpans(raw: string): string[] {
 
 /** Pure helpers exposed for unit tests only. */
 export const __test = {
+  enqueueInference: <T,>(run: () => Promise<T>, background = false) =>
+    enqueueInference(run, background),
   applyModelPiiSpans: (...a: Parameters<typeof applyModelPiiSpans>) =>
     applyModelPiiSpans(...a),
   rulesMatchedSpans: (raw: string) => rulesMatchedSpans(raw),
@@ -630,8 +668,9 @@ export function processCitizenDistress(
   if (options.localOnly) {
     return runCitizenDistress(node, rawInput, photoDataUrl, options);
   }
-  return enqueueInference(() =>
-    runCitizenDistress(node, rawInput, photoDataUrl, options)
+  return enqueueInference(
+    () => runCitizenDistress(node, rawInput, photoDataUrl, options),
+    Boolean(options.background)
   );
 }
 

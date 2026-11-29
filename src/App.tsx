@@ -441,7 +441,9 @@ export default function App() {
             INITIAL_MESH_NODES[0];
           const { beacon, telemetryEvents } = await processCitizenDistress(
             originNode,
-            preset.rawText
+            preset.rawText,
+            undefined,
+            { background: true }
           );
           if (!beaconsRef.current.some((b) => b.id === previewId)) return;
           aliasLocalVaultSpans(beacon.id, previewId);

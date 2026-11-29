@@ -114,3 +114,36 @@ describe('beacon payload', () => {
     expect(new TextEncoder().encode(JSON.stringify(p)).length).toBeLessThan(400);
   });
 });
+
+describe('inference queue', () => {
+  it('runs one job at a time and lets a user request jump ahead of background work', async () => {
+    const order: string[] = [];
+    let running = 0;
+    let maxRunning = 0;
+    const job = (name: string) => async () => {
+      running += 1;
+      maxRunning = Math.max(maxRunning, running);
+      await new Promise((r) => setTimeout(r, 15));
+      order.push(name);
+      running -= 1;
+      return name;
+    };
+    const results = await Promise.all([
+      __test.enqueueInference(job('seed-1'), true),
+      __test.enqueueInference(job('seed-2'), true),
+      __test.enqueueInference(job('user-sos'), false),
+    ]);
+    expect(results).toEqual(['seed-1', 'seed-2', 'user-sos']);
+    expect(order).toEqual(['seed-1', 'user-sos', 'seed-2']);
+    expect(maxRunning).toBe(1);
+  });
+
+  it('keeps draining after a job fails', async () => {
+    const failed = __test.enqueueInference(async () => {
+      throw new Error('boom');
+    });
+    const next = __test.enqueueInference(async () => 'ok');
+    await expect(failed).rejects.toThrow('boom');
+    await expect(next).resolves.toBe('ok');
+  });
+});
