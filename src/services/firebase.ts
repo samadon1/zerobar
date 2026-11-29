@@ -1,4 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { RAW_INPUT_WIRE_PLACEHOLDER } from './meshTransport';
 import {
   getToken as getAppCheckToken,
   initializeAppCheck,
@@ -424,7 +425,7 @@ export function subscribeToRoomBeacons(
         const data = d.data() as Omit<TriageBeacon, 'rawInputLocalOnly'>;
         return {
           ...data,
-          rawInputLocalOnly: '[REDACTED_AT_ORIGIN_NODE]',
+          rawInputLocalOnly: RAW_INPUT_WIRE_PLACEHOLDER,
         };
       });
       onBeacons(list);

@@ -8,7 +8,11 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { getFirebaseRuntime } from './firebase';
-import { LocalMeshBus, type MeshSyncMessage } from './meshTransport';
+import {
+  LocalMeshBus,
+  sanitizeForWire,
+  type MeshSyncMessage,
+} from './meshTransport';
 
 export interface WebRTCTransportStatus {
   mode: 'WEBRTC_P2P' | 'SIGNALING' | 'FALLBACK';
@@ -331,7 +335,7 @@ export class WebRTCMeshTransport {
         this.rememberPacketId(fp);
         this.packetsRecvViaRtc += 1;
         this.emitStatus();
-        this.onMessage(envelope.payload);
+        this.onMessage(sanitizeForWire(envelope.payload));
       } catch {
         // Ignore malformed frame
       }
@@ -401,7 +405,9 @@ export class WebRTCMeshTransport {
     });
   }
 
-  publish(msg: MeshSyncMessage) {
+  publish(outbound: MeshSyncMessage) {
+    // Raw citizen text stays on this device: strip it before any transport sees it.
+    const msg = sanitizeForWire(outbound);
     const packetId = `pkt-${this.peerId}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const fp = this.deriveMessageFingerprint(msg);
     this.rememberPacketId(packetId);

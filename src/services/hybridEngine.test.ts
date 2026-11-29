@@ -147,3 +147,33 @@ describe('inference queue', () => {
     await expect(next).resolves.toBe('ok');
   });
 });
+
+describe('mesh wire boundary', () => {
+  it('never lets the raw report ride out on a beacon', async () => {
+    const { sanitizeForWire, RAW_INPUT_WIRE_PLACEHOLDER } = await import('./meshTransport');
+    const beacon = {
+      id: 'ZB-TEST',
+      originNodeId: 'node-alpha',
+      originCallsign: 'MOBILE-TEST',
+      rawInputLocalOnly: REPORT,
+      rawBytes: REPORT.length,
+      piiRedactedTypes: ['SSN'],
+      payload: buildLocalFallbackTriage(deterministicLocalPiiScrub(REPORT).redacted, 'Sector 4').payload,
+      beaconBytes: 250,
+      localSurvivalSteps: [],
+      hops: ['node-alpha'],
+      syncedToCloud: false,
+    } as never;
+    const wire = JSON.stringify(sanitizeForWire({ type: 'BEACON_CREATED', roomId: 'R1', beacon }));
+    expect(wire).toContain(RAW_INPUT_WIRE_PLACEHOLDER);
+    for (const secret of ['Elena', 'Vance', '419-28-9014', '415-890-2319', 'ZB-8842', 'Apt 4B']) {
+      expect(wire).not.toContain(secret);
+    }
+  });
+
+  it('leaves other message types untouched', async () => {
+    const { sanitizeForWire } = await import('./meshTransport');
+    const ping = { type: 'PING_MOBILE_JOIN', roomId: 'R1', callsign: 'MOBILE-1', nodeId: 'n1' } as const;
+    expect(sanitizeForWire(ping)).toBe(ping);
+  });
+});

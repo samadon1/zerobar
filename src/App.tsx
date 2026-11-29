@@ -46,6 +46,7 @@ import {
   type DistressResult,
   type DeviceCapabilityStatus,
 } from './services/hybridEngine';
+import { RAW_INPUT_WIRE_PLACEHOLDER } from './services/meshTransport';
 import {
   getAppCheckVerdict,
   warmOnDeviceModel,
@@ -2077,10 +2078,12 @@ export default function App() {
 
                             {/* Struck-through local PII proof */}
                             <p className="text-[11.5px] text-[#8A919E] leading-relaxed">
-                              {renderRedactedPiiText(
-                                b.rawInputLocalOnly,
-                                getLocalVaultSpans(b.id)
-                              )}
+                              {b.rawInputLocalOnly === RAW_INPUT_WIRE_PLACEHOLDER
+                                ? 'Raw report never left the sender\u2019s device. Only the beacon below crossed the mesh.'
+                                : renderRedactedPiiText(
+                                    b.rawInputLocalOnly,
+                                    getLocalVaultSpans(b.id)
+                                  )}
                             </p>
 
                             {/* Compact <350B JSON mesh payload */}
