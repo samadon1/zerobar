@@ -546,7 +546,7 @@ export async function runLivePrivacyFirewallAudit(
           },
         }
       ),
-      3500
+      9000
     );
     // Security rules should never permit the adversary write
     attackLatencyMs = Math.max(8, Math.round(performance.now() - tAttackStart));
@@ -580,7 +580,7 @@ export async function runLivePrivacyFirewallAudit(
         syncedAt: validNow,
         payload: validPayload,
       }),
-      3500
+      9000
     );
     validLatencyMs = Math.max(8, Math.round(performance.now() - tValidStart));
     validAccepted = true;
