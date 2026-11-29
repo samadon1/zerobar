@@ -907,6 +907,14 @@ export default function App() {
     [beacons]
   );
 
+  // What actually happened to the recon frame: only claim "verified" when Cloud Gemini answered.
+  const reconState: 'pending' | 'verified' | 'fallback' =
+    isRunningCloud || !brief
+      ? 'pending'
+      : brief.telemetry.inferenceSource === 'IN_CLOUD'
+      ? 'verified'
+      : 'fallback';
+
   const handleTriggerCloudReconVision = async () => {
     if (isRunningCloud) return;
     const reconUrl = generateSampleHazardReconDataUrl();
@@ -2238,7 +2246,9 @@ export default function App() {
           {activeReconBeacon?.photoDataUrl && (
             <div
               data-testid="cloud-recon-verified-strip"
-              className="mb-2.5 rounded-xl bg-black/35 border border-[#B7E852]/30 p-2 flex items-center gap-2.5 shrink-0"
+              className={`mb-2.5 rounded-xl bg-black/35 border p-2 flex items-center gap-2.5 shrink-0 ${
+                reconState === 'fallback' ? 'border-[#F2B84B]/35' : 'border-[#B7E852]/30'
+              }`}
             >
               <img
                 src={activeReconBeacon.photoDataUrl}
@@ -2247,15 +2257,33 @@ export default function App() {
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold text-[#B7E852] truncate">
-                    Multimodal Recon Verified
+                  <span
+                    className={`text-[11px] font-semibold truncate ${
+                      reconState === 'fallback' ? 'text-[#F2B84B]' : 'text-[#B7E852]'
+                    }`}
+                  >
+                    {reconState === 'verified'
+                      ? 'Multimodal Recon Verified'
+                      : reconState === 'fallback'
+                      ? 'Recon Frame Not Analysed'
+                      : 'Recon Frame Attached'}
                   </span>
-                  <span className="px-1.5 py-[1px] rounded bg-[#B7E852]/14 text-[#B7E852] text-[9.5px] font-mono shrink-0">
-                    ONLY_IN_CLOUD
+                  <span
+                    className={`px-1.5 py-[1px] rounded text-[9.5px] font-mono shrink-0 ${
+                      reconState === 'fallback'
+                        ? 'bg-[#F2B84B]/14 text-[#F2B84B]'
+                        : 'bg-[#B7E852]/14 text-[#B7E852]'
+                    }`}
+                  >
+                    {reconState === 'fallback' ? 'CLOUD_UNREACHABLE' : 'ONLY_IN_CLOUD'}
                   </span>
                 </div>
                 <div className="text-[10.5px] text-[#D1D5DB] truncate mt-0.5">
-                  FLIR Drone Frame · North Span Blocked · Pine St Clear
+                  {reconState === 'verified'
+                    ? 'FLIR Drone Frame · read by Cloud Gemini vision'
+                    : reconState === 'fallback'
+                    ? 'Brief below is local rules, no image analysis'
+                    : 'FLIR Drone Frame · awaiting Cloud Gemini vision'}
                 </div>
               </div>
             </div>
