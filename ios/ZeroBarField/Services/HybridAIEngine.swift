@@ -59,10 +59,11 @@ private struct TriageResponseJSON: Decodable {
 /// Core hybrid AI + offline Firestore coordinator for the ZeroBar iOS Field Node.
 ///
 /// Architecture mirrors `src/services/firebase.ts` and `src/services/hybridEngine.ts`:
-/// 1. **Stage 1 (`ONLY_ON_DEVICE`):** Apple Foundation Models via Firebase AI Logic scrubs raw PII
-///    locally (with deterministic zero-network regex fallback on Simulator / non-Apple-Intelligence hardware).
-/// 2. **Stage 2 (`PREFER_ON_DEVICE`):** Compresses redacted text into a `<400B` `CompactBeaconPayload`
-///    and produces 3 immediate offline survival steps, inspecting `inferenceSource` (`ON_DEVICE` vs `IN_CLOUD`).
+/// 1. **Stage 1 (`ONLY_ON_DEVICE`):** a Firebase AI Logic session on `.systemModel()` (Apple Foundation
+///    Models) scrubs raw PII locally, with a rules scrubber when the device has no local model.
+/// 2. **Stage 2 (`PREFER_ON_DEVICE`):** `.hybridModel(primary: .systemModel(), secondary: .geminiModel(...))`
+///    compresses redacted text into a `<400B` `CompactBeaconPayload` plus survival steps. The answering
+///    model is read from the response.
 /// 3. **Firestore Offline Sync:** Queues scrubbed beacons to `rooms/{roomId}/beacons/{beaconId}`
 ///    (physically excluding `rawInputLocalOnly`) and listens to `rooms/{roomId}/briefs` for Cloud Directives.
 @MainActor
@@ -267,20 +268,23 @@ public final class HybridAIEngine: ObservableObject {
         Input: \(rawInput)
         """
 
-        // Path A: Native Apple Foundation Models (iOS 26+ Apple Intelligence hardware, strictly ON_DEVICE)
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), SystemLanguageModel.default.isAvailable {
+        // Path A: Firebase AI Logic session pinned to the on-device system model
+        // (Apple Foundation Models). There is no secondary model, so this call
+        // cannot reach the cloud: it either runs on the device or throws.
+        #if canImport(FirebaseAI) && compiler(>=6.2.3)
+        if firebaseConfigured {
             do {
-                let session = LanguageModelSession()
+                let ai = FirebaseAI.firebaseAI(backend: .googleAI())
+                let session = ai.generativeModelSession(model: .systemModel())
                 let response = try await session.respond(to: piiPrompt)
                 if let parsed: RedactionResponseJSON = Self.extractJSON(from: response.content) {
-                    // Always run deterministic safety pass so zero PII leaks even if model misses a token
+                    // The rules pass always runs over the model's output as well.
                     let safetyPass = Self.deterministicLocalPiiScrub(parsed.redacted)
                     let mergedTypes = Array(Set(parsed.piiTypes + safetyPass.piiTypes)).sorted()
                     return (safetyPass.redacted, mergedTypes, .onDevice)
                 }
             } catch {
-                // Fall through to deterministic zero-network scrubber (NEVER escalate raw PII to cloud)
+                // No on-device model on this hardware: the rules scrubber below does the work.
             }
         }
         #endif
@@ -304,40 +308,35 @@ public final class HybridAIEngine: ObservableObject {
         Report: \(redactedText)
         """
 
-        // 1. Prefer Apple Foundation Models ON_DEVICE first (zero latency, works in 0-Bar Airplane Mode)
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), SystemLanguageModel.default.isAvailable {
-            do {
-                let session = LanguageModelSession()
-                let response = try await session.respond(to: triagePrompt)
-                if let parsed: TriageResponseJSON = Self.extractJSON(from: response.content),
-                   let built = Self.buildPayload(from: parsed, fallbackRedacted: redactedText, sectorLabel: sectorLabel) {
-                    return (built.payload, built.survivalSteps, .onDevice)
-                }
-            } catch {
-                // Continue to cloud fallback if online
-            }
-        }
-        #endif
-
-        // 2. If online (not 0-Bar Mode) and Firebase AI Logic is configured, fall back to Cloud Gemini via Firebase AI Logic
-        #if canImport(FirebaseAI)
-        if !forceOfflineOnly && firebaseConfigured {
+        // Firebase AI Logic hybrid inference. A node with signal gets a hybrid
+        // model: Apple Foundation Models first, Cloud Gemini if the device has
+        // no usable local model. A node at zero bars gets the system model
+        // alone, so a failed local run can never turn into a cloud request.
+        #if canImport(FirebaseAI) && compiler(>=6.2.3)
+        if firebaseConfigured {
             do {
                 let ai = FirebaseAI.firebaseAI(backend: .googleAI())
-                let model = ai.generativeModel(modelName: cloudModelName)
-                let response = try await model.generateContent(triagePrompt)
+                let session = forceOfflineOnly
+                    ? ai.generativeModelSession(model: .systemModel())
+                    : ai.generativeModelSession(
+                        model: .hybridModel(
+                            primary: .systemModel(),
+                            secondary: .geminiModel(name: cloudModelName)
+                        )
+                    )
+                let response = try await session.respond(to: triagePrompt)
 
-                // Inspect Firebase AI Logic inference source (defaults to IN_CLOUD for cloud Gemini fallback)
-                let resolvedSource: InferenceSource = .inCloud
+                // Which model answered is read from the response, not assumed.
+                let answeredBy = response.rawResponse.modelVersion.lowercased()
+                let resolvedSource: InferenceSource =
+                    answeredBy.contains("gemini") ? .inCloud : .onDevice
 
-                if let text = response.text,
-                   let parsed: TriageResponseJSON = Self.extractJSON(from: text),
+                if let parsed: TriageResponseJSON = Self.extractJSON(from: response.content),
                    let built = Self.buildPayload(from: parsed, fallbackRedacted: redactedText, sectorLabel: sectorLabel) {
                     return (built.payload, built.survivalSteps, resolvedSource)
                 }
             } catch {
-                // Fall back to local deterministic triage so the user ALWAYS gets survival guidance
+                // Neither model answered: fall through to the local rules.
             }
         }
         #endif
@@ -435,7 +434,7 @@ public final class HybridAIEngine: ObservableObject {
         #endif
     }
 
-    // MARK: - Deterministic Local Fallbacks (Exact Parity with Web hybridEngine.ts)
+    // MARK: - Deterministic Local Fallbacks (the same rules approach as the web app)
 
     public static func deterministicLocalPiiScrub(_ raw: String) -> (redacted: String, piiTypes: [String]) {
         var out = raw
@@ -506,7 +505,7 @@ public final class HybridAIEngine: ObservableObject {
             haz.append("STRUCTURAL_COLLAPSE")
         }
         if lower.contains("south approach") || lower.contains("pine st") {
-            haz.append("ALT_ROUTE_PINE_ST_CLEAR")
+            haz.append("ALT_ROUTE_CLEAR")
         }
 
         // Headcount heuristic
