@@ -10,7 +10,7 @@ interface TelemetryStripProps {
 }
 
 /**
- * 5x7 LED dot-matrix bar chart matching Flatkey's "AI events" & "On-time delivery" micro-cards.
+ * 5x7 LED dot-matrix bar chart.
  */
 const DotMatrixBars: React.FC<{
   columns: number[];
@@ -80,24 +80,41 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
       ? Math.round(
           beacons.reduce((sum, b) => sum + b.beaconBytes, 0) / beacons.length
         )
-      : 291;
+      : 0;
+
+  // Share of calls a model actually answered, as opposed to the local rules.
+  const modelCount = telemetry.filter(
+    (t) => t.inferenceSource !== 'LOCAL_RULES'
+  ).length;
+  const modelPct =
+    totalCount > 0 ? Math.round((modelCount / totalCount) * 100) : 0;
 
   const edgeLabel =
     capabilities?.chromeBuiltInAI === 'AVAILABLE'
-      ? 'Chrome Nano'
+      ? 'Chrome Gemini Nano'
       : capabilities?.firebaseConnected
-      ? 'Hybrid SDK'
-      : '100% offline-ready';
+      ? 'Cloud Gemini with local rules'
+      : 'Local rules';
 
-  const limeColumns =
-    totalCount > 0
-      ? [2, 3, 2, 4, 5, 3, Math.min(5, Math.max(3, beacons.length + 1))]
-      : [1, 2, 2, 3, 4, 2, 3];
-
-  const amberColumns =
-    beacons.length > 0
-      ? [2, 1, 3, 5, 4, 3, Math.min(5, Math.max(2, totalPiiBlocked))]
-      : [1, 1, 2, 4, 3, 2, 2];
+  // Both dot charts are drawn from session data: the latency of the last seven
+  // calls (log scale, 1 to 5 dots) and the identifiers removed from the last
+  // seven beacons.
+  const padLeft = (values: number[]) =>
+    [...Array(Math.max(0, 7 - values.length)).fill(0), ...values].slice(-7);
+  const limeColumns = padLeft(
+    telemetry
+      .slice(0, 7)
+      .reverse()
+      .map((t) =>
+        Math.min(5, Math.max(1, Math.round(Math.log10(Math.max(1, t.latencyMs)) + 0.5)))
+      )
+  );
+  const amberColumns = padLeft(
+    beacons
+      .slice(0, 7)
+      .reverse()
+      .map((b) => Math.min(5, b.piiRedactedTypes.length))
+  );
 
   return (
     <div
@@ -105,7 +122,7 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
       aria-label="Hybrid Inference Telemetry"
       className="grid grid-cols-2 gap-2.5 shrink-0"
     >
-      {/* Micro-Card 1: Hybrid AI (matches Flatkey "AI events 12/20") */}
+      {/* Hybrid AI: on-device calls out of all calls this session */}
       <div className="bg-white/[0.03] border border-white/[0.05] rounded-2xl p-2.5 flex flex-col justify-between gap-2.5">
         <div className="flex items-center justify-between gap-1">
           <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8A919E] font-normal whitespace-nowrap">
@@ -126,18 +143,18 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
           <div className="min-w-0">
             <div className="flex items-baseline tracking-tight tabular-nums leading-none">
               <span className="text-[24px] font-medium text-[#F3F4F6]">
-                {totalCount > 0 ? edgeCount : 6}
+                {edgeCount}
               </span>
               <span className="text-[18px] font-normal text-[#6B7280]">
-                /{totalCount > 0 ? totalCount : 7}
+                /{totalCount}
               </span>
             </div>
             <div className="mt-1.5 flex items-center gap-1 text-[10.5px] whitespace-nowrap">
               <span className="inline-flex items-center text-[#B7E852] font-medium">
                 <ArrowUpRight className="w-3 h-3 shrink-0" />
-                100%
+                {modelPct}%
               </span>
-              <span className="text-[#6B7280]">local</span>
+              <span className="text-[#6B7280]">by model</span>
             </div>
           </div>
 
@@ -149,7 +166,7 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
         </div>
       </div>
 
-      {/* Micro-Card 2: Privacy Vault (matches Flatkey "On-time delivery 87%") */}
+      {/* Privacy Vault: identifiers removed on-device this session */}
       <div className="bg-white/[0.03] border border-white/[0.05] rounded-2xl p-2.5 flex flex-col justify-between gap-2.5">
         <div className="flex items-center justify-between gap-1">
           <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8A919E] font-normal whitespace-nowrap">
@@ -160,14 +177,18 @@ export const TelemetryStrip: React.FC<TelemetryStripProps> = ({
             <span>Privacy Vault</span>
           </span>
           <span className="text-[10px] text-[#6B7280] tabular-nums whitespace-nowrap shrink-0">
-            {totalPiiBlocked > 0 ? `${totalPiiBlocked} PII` : 'RAM'}
+            {beacons.length} {beacons.length === 1 ? 'beacon' : 'beacons'}
           </span>
         </div>
 
         <div className="flex items-end justify-between gap-1.5">
           <div className="min-w-0">
-            <div className="text-[24px] font-medium tracking-tight text-[#F3F4F6] tabular-nums leading-none">
-              100%
+            <div
+              className="text-[24px] font-medium tracking-tight text-[#F3F4F6] tabular-nums leading-none"
+              title="Identifiers removed on-device across the beacons in this session"
+            >
+              {totalPiiBlocked}
+              <span className="text-[12px] font-normal text-[#6B7280]"> removed</span>
             </div>
             <div className="mt-1.5 flex items-center gap-1 text-[10.5px] whitespace-nowrap tabular-nums">
               <span className="text-[#F2B84B] font-medium">

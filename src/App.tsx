@@ -1521,7 +1521,7 @@ export default function App() {
         />
       </div>
 
-      {/* LAYER 1: Top Floating Frosted Nav Bar (Exact Flatkey Nav Bar) */}
+      {/* LAYER 1: Top Floating Frosted Nav Bar */}
       <header className="absolute top-0 inset-x-0 z-20 h-14 px-5 flex items-center justify-between gap-4 bg-[#101215]/78 backdrop-blur-xl border-b border-white/[0.06]">
         {/* Left: Brand Mark + Nav Pills */}
         <div className="flex items-center gap-6 min-w-0">
@@ -1607,7 +1607,7 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Right: Story Tour Pill + Simulate 7.2 Quake Pill + Flatkey Segmented Live | Patrol Pill */}
+        {/* Right: Story Tour Pill + Simulate 7.2 Quake Pill + Segmented Live | Patrol Pill */}
         <button
           type="button"
           onClick={() => setMobileMode(true)}
@@ -1653,7 +1653,7 @@ export default function App() {
             </span>
           </button>
 
-          {/* Flatkey Signature ● Live | Patrol Segmented Pill */}
+          {/* ● Live | Patrol Segmented Pill */}
           <div className="bg-[#181B20]/90 border border-white/[0.07] rounded-xl p-1 flex items-center text-[12px]">
             <button
               type="button"
@@ -1900,7 +1900,7 @@ export default function App() {
             beacons={beacons}
           />
 
-          {/* Triage Queue Section (Matches Flatkey "Risk Queue") */}
+          {/* Triage Queue Section */}
           <div className="mt-4 flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between gap-2 shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#D1D5DB]">
@@ -2030,7 +2030,7 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Flatkey Right Severity Dot + Score */}
+                            {/* Severity Dot + Score */}
                             <div className="shrink-0 flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-[#F3F4F6]">
                               <span
                                 className={`w-1.5 h-1.5 rounded-full ${
@@ -2086,7 +2086,7 @@ export default function App() {
                                   )}
                             </p>
 
-                            {/* Compact <350B JSON mesh payload */}
+                            {/* Compact <400B JSON mesh payload */}
                             <div className="rounded-xl bg-black/35 border border-white/[0.05] px-2.5 py-1.5 font-mono text-[10px] text-[#D1D5DB] break-all leading-relaxed">
                               {JSON.stringify(b.payload)}
                             </div>
@@ -2165,7 +2165,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Subtle Flatkey Bottom Queue Footer */}
+            {/* Bottom Queue Footer */}
             {queueTab === 'all' && sortedBeacons.length > 0 && (
               <div className="pt-2.5 mt-2 border-t border-white/[0.06] flex items-center justify-between text-[12px] shrink-0">
                 <span className="text-[#8A919E]">
@@ -2187,7 +2187,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Bottom Frosted Mini-Card · "Active Mesh" Spline Card (Matches Flatkey "Active fleet 120") */}
+        {/* Bottom Frosted Mini-Card · "Active Mesh" Spline Card */}
         <div className="pointer-events-auto h-[136px] shrink-0 bg-[#141619]/86 backdrop-blur-2xl border border-white/[0.07] rounded-[22px] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.5)] flex flex-col justify-between overflow-hidden">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[12px] text-[#D1D5DB] font-medium">
@@ -2264,7 +2264,7 @@ export default function App() {
         aria-label="Cloud Copilot and Relay Corridors"
         className="hidden lg:flex absolute right-4 top-[70px] w-[336px] max-h-[calc(100vh-146px)] z-20 flex-col gap-3 pointer-events-none"
       >
-        {/* Card 1: ✦ Cloud Copilot (Exact Flatkey "Copilot" Card) */}
+        {/* Card 1: ✦ Cloud Copilot */}
         <div
           className={`pointer-events-auto bg-[#141619]/86 backdrop-blur-2xl rounded-[22px] p-4 flex flex-col max-h-[58%] overflow-hidden transition-all duration-300 ${
             tourStep === 2
@@ -2417,7 +2417,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Card 2: Relay Corridors (Exact Flatkey "All Trips" Lime Timeline Card) */}
+        {/* Card 2: Relay Corridors */}
         <div
           className={`pointer-events-auto bg-[#141619]/86 backdrop-blur-2xl rounded-[22px] p-4 flex flex-col min-h-0 shrink overflow-hidden transition-all duration-300 ${
             tourStep === 2
@@ -2565,7 +2565,7 @@ export default function App() {
         </div>
       </aside>
 
-      {/* LAYER 4: Floating Bottom-Center Status Dock (Flatkey Balance) */}
+      {/* LAYER 4: Floating Bottom-Center Status Dock */}
       <div
         role="status"
         aria-label="ZeroBar Security and Quick SOS Dock"
@@ -2684,6 +2684,7 @@ export default function App() {
             open={showArchModal}
             onClose={() => setShowArchModal(false)}
             capabilities={capabilities}
+            appCheckVerdict={appCheckVerdict}
             rtcStatus={rtcStatus}
             swRegistered={swRegistered}
             roomId={roomId}

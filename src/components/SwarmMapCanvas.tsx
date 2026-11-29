@@ -32,7 +32,7 @@ const DEFAULT_PITCH = 22;
 
 /**
  * 6-vertex tactical polygon wrapping the Marin Headlands / Sausalito
- * Sector 4 0-Bar Blackout Zone (matches Flatkey's "Port Zone" lime geofence).
+ * Sector 4 0-Bar Blackout Zone.
  */
 const SECTOR_4_GEOFENCE_RING: [number, number][] = [
   [-122.5078, 37.8396], // NW Marin Ridge
@@ -298,7 +298,7 @@ function createSelectedCalloutDOM(): Omit<
   topRowEl.appendChild(callsignEl);
   topRowEl.appendChild(batteryWrapEl);
 
-  // Row 2: Radio status (0-Bar Mesh vs 1-Bar Cloud Uplink) + held packets (3 <305B pkts)
+  // Row 2: Radio status (0-Bar Mesh vs 1-Bar Cloud Uplink) + held packets (3 <400B pkts)
   const midRowEl = document.createElement('div');
   midRowEl.className =
     'mt-1 flex items-center justify-between gap-2 text-[10.5px] leading-tight';
@@ -388,7 +388,7 @@ function applySelectedCalloutState(
   entry.radioEl.textContent = node.online ? '1-Bar Cloud Uplink' : '0-Bar Mesh';
   entry.radioEl.style.color = node.online ? '#B7E852' : '#9CA3AF';
 
-  entry.pktsEl.textContent = `${pktCount} <305B pkts`;
+  entry.pktsEl.textContent = `${pktCount} <400B pkts`;
   entry.modeLabelEl.textContent = getNodeHybridStatusLabel(node.role);
 }
 
@@ -588,14 +588,14 @@ function applyMarkerVisualState(entry: ManagedNodeMarker, s: MarkerVisualState):
     entry.discEl.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.48)';
 
     if (s.accentVariant === 'coral') {
-      // Crisp white flag icon inside coral puck (matches Flatkey coral flag puck)
+      // Crisp white flag icon inside coral puck
       entry.iconWrapEl.innerHTML = `
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
           <path d="M5 21V4M5 4H14.5L13.2 8.5L16.5 13H5" stroke="${fg}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       `;
     } else {
-      // Crisp target/pulse ring icon inside amber/light puck (matches Flatkey route waypoint puck)
+      // Crisp target/pulse ring icon inside amber/light puck
       entry.iconWrapEl.innerHTML = `
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
           <circle cx="12" cy="12" r="6.5" stroke="${fg}" stroke-width="2.2"/>
@@ -1004,7 +1004,7 @@ export const SwarmMapCanvas: React.FC<SwarmMapCanvasProps> = ({
 
     mapRef.current = map;
 
-    // Anchored frosted glass Geofence callout card (matches Flatkey "Port Zone" card)
+    // Anchored frosted glass Geofence callout card
     const geofenceTooltipMarker = new MapLibreMarker({
       element: createGeofenceTooltipElement(),
       anchor: 'bottom',
@@ -1066,7 +1066,7 @@ export const SwarmMapCanvas: React.FC<SwarmMapCanvasProps> = ({
         },
       });
 
-      // Tiny crisp lime vertex dots matching Flatkey's geofence corners
+      // Tiny crisp lime vertex dots
       map.addSource('geofence-vertices-source', {
         type: 'geojson',
         data: {
@@ -1452,7 +1452,7 @@ export const SwarmMapCanvas: React.FC<SwarmMapCanvasProps> = ({
       {/* Full-bleed MapLibre GL Canvas */}
       <div ref={mapContainerRef} className="absolute inset-0 w-full h-full outline-none" />
 
-      {/* Subtle cinematic vignette around frame perimeter (matches Flatkey dark terrain falloff) */}
+      {/* Subtle cinematic vignette around frame perimeter */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -1461,7 +1461,7 @@ export const SwarmMapCanvas: React.FC<SwarmMapCanvasProps> = ({
         }}
       />
 
-      {/* Minimal Flatkey Bottom-Left Floating Frosted Map Controls */}
+      {/* Bottom-Left Floating Frosted Map Controls */}
       <div className="absolute left-[388px] bottom-5 z-10 hidden lg:flex items-center gap-1.5">
         <div className="flex items-center bg-[#141619]/86 backdrop-blur-xl border border-white/[0.08] rounded-xl p-0.5 shadow-[0_12px_28px_rgba(0,0,0,0.48)]">
           <button

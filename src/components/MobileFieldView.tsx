@@ -280,6 +280,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
   const [busy, setBusy] = useState(false);
   const [lastBeacon, setLastBeacon] = useState<TriageBeacon | null>(null);
   const [refining, setRefining] = useState(false);
+  const [voiceUnsupported, setVoiceUnsupported] = useState(false);
 
   const [rightTab, setRightTab] = useState<RightPhoneTab>('grid');
   const [vaultBadge, setVaultBadge] = useState(false);
@@ -363,16 +364,8 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
       ).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setListening(true);
-      window.setTimeout(() => {
-        const voiceTranscript =
-          'My name is Alex Rivera (SSN 512-40-8821, Tel 415-392-7740) at 88 Pine Street Apt 3B. Roof collapsed after aftershock, gas leak hissing, 2 people trapped needing insulin - zero cell bars!';
-        setManualOverride(true);
-        setSelectedCategories(['trapped', 'gas', 'insulin']);
-        setInput(voiceTranscript);
-        setListening(false);
-        void handleSendSos(voiceTranscript);
-      }, 650);
+      // No speech recognition in this browser: say so, never invent a transcript.
+      setVoiceUnsupported(true);
       return;
     }
 
@@ -436,9 +429,9 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
   const handleSendSos = async (overrideMessage?: string) => {
     const candidate =
       typeof overrideMessage === 'string' ? overrideMessage : input;
-    const messageToSend =
-      candidate.trim() || buildSosMessageFromCategories(['insulin', 'gas']);
-    if (busy) return;
+    const messageToSend = candidate.trim();
+    // Nothing typed, spoken or selected: there is no report to send.
+    if (!messageToSend || busy) return;
     setBusy(true);
     try {
       const virtualMobileNode: MeshNode = {
@@ -461,8 +454,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
       // Instant answer from local rules; the on-device model refines it in place.
       const syncOnline = !offlineMode;
       setRefining(true);
-      const [{ beacon }] = await Promise.all([
-        processCitizenDistressProgressive(
+      const { beacon } = await processCitizenDistressProgressive(
           virtualMobileNode,
           messageToSend,
           photoDataUrl,
@@ -489,9 +481,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
             }
           },
           () => setRefining(false)
-        ),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 420)),
-      ]);
+        );
       setLastBeacon(beacon);
       onBeaconCreated(beacon);
       if (syncOnline) {
@@ -683,7 +673,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
               </div>
             </div>
 
-            {/* Slide / Tap to Live Map Pill (matches Dribbble "Slide to exit" pill) */}
+            {/* Slide / Tap to Live Map Pill */}
             {onExitMobile ? (
               <button
                 type="button"
@@ -804,7 +794,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                 </>
               )}
 
-              {/* Extended Outer Emerald Radar Wedge (echoing SM Rubel Dribbble shot) */}
+              {/* Extended Outer Emerald Radar Wedge */}
               <div
                 aria-hidden="true"
                 style={{
@@ -979,6 +969,8 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                 ? 'LISTENING ON DEVICE…'
                 : busy
                 ? 'SCRUBBING PII ON-DEVICE...'
+                : voiceUnsupported
+                ? 'NO VOICE HERE · TYPE OR TAP TILES'
                 : 'TAP OR HOLD FOR SOS'}
             </div>
             <div className="text-[10px] font-semibold tracking-[0.14em] text-[#0F172A]/65 uppercase">
@@ -1078,7 +1070,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
             </button>
           </nav>
 
-          {/* TAB 1: ALERT GRID VIEW (Default — Matches Right Phone of Dribbble Shot) */}
+          {/* TAB 1: ALERT GRID VIEW */}
           {rightTab === 'grid' && (
             <div className="flex-1 flex flex-col justify-between mt-2.5 min-h-0">
               {/* Clean White Location & SOS Preview Card + Crimson CTA */}
@@ -1201,7 +1193,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
               <div className="pt-2 text-center shrink-0">
                 <div className="inline-flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
                   <Lock className="w-3 h-3 text-emerald-600" />
-                  <span>PII Firewall · &lt;350B Mesh Packet</span>
+                  <span>PII Firewall · &lt;400B Mesh Packet</span>
                 </div>
                 <div className="w-28 h-1 rounded-full bg-[#111827]/15 mx-auto mt-2" />
               </div>
@@ -1250,11 +1242,11 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                     )}
                   </div>
 
-                  {/* Card 2: <350B Outbound Mesh Packet */}
+                  {/* Card 2: <400B Outbound Mesh Packet */}
                   <div className="bg-white rounded-2xl p-3.5 shadow-sm space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-[#111827]">
-                        Outbound Mesh Packet (&lt;350B)
+                        Outbound Mesh Packet (&lt;400B)
                       </span>
                       <span className="text-[10px] font-mono font-bold text-emerald-600">
                         {lastBeacon.rawBytes}B → {lastBeacon.beaconBytes}B
@@ -1321,7 +1313,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                       <span>ONLY_ON_DEVICE PREVIEW</span>
                     </span>
                     <span className="text-[10px] font-mono text-slate-400">
-                      &lt;350B Target
+                      &lt;400B Target
                     </span>
                   </div>
 

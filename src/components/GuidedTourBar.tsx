@@ -31,7 +31,7 @@ export const STORY_TOUR_CHAPTERS: readonly TourChapterMeta[] = [
     title: 'Sub-305B Beacons & WebRTC Data-Mule Sweep',
     modeBadge: 'PREFER_ON_DEVICE',
     caption:
-      'On-device triage structures each SOS into a <305B JSON beacon as RELAY-MULE-01 glides across Golden Gate scooping all 3 sectors peer-to-peer.',
+      'On-device triage structures each SOS into a <400B JSON beacon as RELAY-MULE-01 glides across Golden Gate scooping all 3 sectors peer-to-peer.',
     voiceScript:
       'Chapter 2: WebRTC Peer-to-Peer Relay. PREFER ON DEVICE compresses crisis reports into sub-305-byte beacons as Relay Mule 01 sweeps the Golden Gate blackout zone.',
     durationMs: 10000,

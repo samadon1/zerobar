@@ -177,3 +177,26 @@ describe('mesh wire boundary', () => {
     expect(sanitizeForWire(ping)).toBe(ping);
   });
 });
+
+describe('beacons arriving from the shared database', () => {
+  it('drops documents that are not beacons and repairs missing optional fields', async () => {
+    const { toSafeRemoteBeacon } = await import('./firebase');
+    expect(toSafeRemoteBeacon(null)).toBeNull();
+    expect(toSafeRemoteBeacon({ id: 'x' })).toBeNull();
+    expect(toSafeRemoteBeacon({ id: 'x', originNodeId: 'n', originCallsign: 'c', payload: { sev: 'LOW' } })).toBeNull();
+
+    const sparse = toSafeRemoteBeacon({
+      id: 'ZB-1',
+      originNodeId: 'node-x',
+      originCallsign: 'MOBILE-X',
+      rawInputLocalOnly: 'should never be kept',
+      payload: { sev: 'CRITICAL', cat: 'MEDICAL', sum: 'insulin low', loc: 'Sector 4', med: 'not-a-list' },
+    });
+    expect(sparse).not.toBeNull();
+    expect(sparse!.piiRedactedTypes).toEqual([]);
+    expect(sparse!.localSurvivalSteps).toEqual([]);
+    expect(sparse!.payload.med).toEqual([]);
+    expect(sparse!.payload.haz).toEqual([]);
+    expect(sparse!.rawInputLocalOnly).not.toContain('should never be kept');
+  });
+});

@@ -24,6 +24,7 @@ export interface ArchitectureModalProps {
   open: boolean;
   onClose: () => void;
   capabilities: DeviceCapabilityStatus | null;
+  appCheckVerdict?: 'pending' | 'verified' | 'rejected' | 'off';
   rtcStatus: WebRTCTransportStatus;
   swRegistered: boolean;
   roomId?: string;
@@ -46,6 +47,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
   open,
   onClose,
   capabilities,
+  appCheckVerdict = 'pending',
   rtcStatus,
   swRegistered,
   roomId,
@@ -54,6 +56,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
   const [auditResult, setAuditResult] = useState<FirewallAuditResult | null>(
     null
   );
+  const auditLive = auditResult?.mode === 'LIVE_FIRESTORE';
 
   useEffect(() => {
     if (!open) return;
@@ -182,7 +185,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                 <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
                   <span className="text-[#8A919E]">RTCDataChannel</span>
                   <span className="text-[#F2B84B] font-medium tabular-nums">
-                    &lt;300 B Beacon
+                    &lt;400 B Beacon
                   </span>
                 </div>
               </div>
@@ -266,18 +269,37 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                   Live Zero-PII Security Rules Verification
                 </span>
                 {auditResult ? (
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-black/35 border border-white/[0.08] font-mono text-[10.5px] text-[#B7E852]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#B7E852]" />
-                    <span>{auditResult.mode}</span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-black/35 border border-white/[0.08] font-mono text-[10.5px] ${
+                      auditLive ? 'text-[#B7E852]' : 'text-[#F2B84B]'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        auditLive ? 'bg-[#B7E852]' : 'bg-[#F2B84B]'
+                      }`}
+                    />
+                    <span>
+                      {auditLive
+                        ? 'LIVE_FIRESTORE'
+                        : `NOT RUN · ${auditResult.attackErrorCode}`}
+                    </span>
                   </span>
                 ) : (
                   <span className="text-[11px] text-[#8A919E]">
-                    Click to fire real adversary SSN write vs sanitized beacon write against deployed rules
+                    Click to fire two attack writes and one clean beacon at the deployed rules
                   </span>
                 )}
               </div>
 
-              {auditResult && (
+              {auditResult && !auditLive && (
+                <p className="text-[11.5px] leading-relaxed text-[#F2B84B]">
+                  The database could not be reached, so nothing was tested.
+                  Reconnect and run it again.
+                </p>
+              )}
+
+              {auditResult && auditLive && (
                 <div
                   data-testid="firewall-audit-results"
                   className="grid grid-cols-1 md:grid-cols-2 gap-2.5"
@@ -288,11 +310,11 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                       <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#F3F4F6]">
                         <ShieldAlert className="w-4 h-4 text-[#E85D4A] shrink-0" />
                         <span>
-                          Adversary Raw SSN +{' '}
+                          {auditResult.attacks.length} attack writes: raw report in{' '}
                           <code className="text-[#F5A396] font-mono text-[11px]">
                             rawInputLocalOnly
-                          </code>{' '}
-                          Write
+                          </code>
+                          , SSN in the summary
                         </span>
                       </div>
                     </div>
@@ -300,8 +322,8 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#E85D4A]/18 border border-[#E85D4A]/40 font-mono text-[10.5px] font-semibold text-[#F5A396]">
                         {auditResult.attackBlocked
-                          ? `BLOCKED · ${auditResult.attackErrorCode}`
-                          : `UNBLOCKED · ${auditResult.attackErrorCode}`}
+                          ? `BLOCKED · ${auditResult.attackErrorCode} · ${auditResult.attacks.length}/${auditResult.attacks.length}`
+                          : `NOT BLOCKED · ${auditResult.attackErrorCode}`}
                       </span>
                       <span className="font-mono text-[11px] text-[#8A919E] tabular-nums">
                         {auditResult.attackLatencyMs} ms
@@ -315,7 +337,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                       <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#F3F4F6]">
                         <CheckCircle2 className="w-4 h-4 text-[#B7E852] shrink-0" />
                         <span>
-                          Redacted &lt;300B{' '}
+                          Clean{' '}
                           <code className="text-[#D9F59B] font-mono text-[11px]">
                             CompactBeaconPayload
                           </code>{' '}
@@ -328,7 +350,7 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#B7E852]/16 border border-[#B7E852]/40 font-mono text-[10.5px] font-semibold text-[#B7E852]">
                         {auditResult.validAccepted
                           ? 'ACCEPTED · 200 OK'
-                          : 'REJECTED'}
+                          : `REJECTED · ${auditResult.validErrorCode}`}
                       </span>
                       <span className="font-mono text-[11px] text-[#D1D5DB] tabular-nums">
                         {auditResult.validBytes} B · {auditResult.validLatencyMs} ms
@@ -446,12 +468,18 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  capabilities?.appCheckActive ? 'bg-[#B7E852]' : 'bg-white/30'
+                  appCheckVerdict === 'verified' ? 'bg-[#B7E852]' : 'bg-white/30'
                 }`}
               />
               <span>App Check:</span>
               <span className="text-[#F3F4F6] font-medium">
-                {capabilities?.appCheckActive ? 'Enforced' : 'Standby'}
+                {appCheckVerdict === 'verified'
+                  ? 'Token held'
+                  : appCheckVerdict === 'rejected'
+                  ? 'No token'
+                  : appCheckVerdict === 'off'
+                  ? 'Off'
+                  : 'Checking'}
               </span>
             </span>
 

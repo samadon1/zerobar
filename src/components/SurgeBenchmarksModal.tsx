@@ -43,16 +43,27 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
   }, [open, onClose]);
 
   const metrics = useMemo(() => {
-    const localNpuTurns = citizens * 50;
-    const cloudBatchFusions = Math.ceil(citizens / 20);
-    const unbatchedCloudBaseline = citizens * 50;
-    const quotaReductionPct = 99.0;
+    // A planning model, not a measurement. Its three assumptions are shown in
+    // the cards below: 50 on-device turns per person, 20 beacons fused per
+    // relay uplink, and a 10 second voice note at about 14 kbps (18 KB) as the
+    // thing a 290 byte beacon replaces.
+    const TURNS_PER_PERSON = 50;
+    const BEACONS_PER_UPLINK = 20;
+    const VOICE_NOTE_KB = 18;
+    const BEACON_KB = 0.29;
 
-    // Raw voice/text (~18 KB / SOS) vs ZeroBar <300B (~0.29 KB) JSON beacon -> 98.4% saved
-    const rawTotalMb = (citizens * 18) / 1000;
-    const meshTotalMb = (citizens * 0.29) / 1000;
+    const localNpuTurns = citizens * TURNS_PER_PERSON;
+    const cloudBatchFusions = Math.ceil(citizens / BEACONS_PER_UPLINK);
+    const unbatchedCloudBaseline = citizens * TURNS_PER_PERSON;
+    const quotaReductionPct =
+      unbatchedCloudBaseline > 0
+        ? (1 - cloudBatchFusions / unbatchedCloudBaseline) * 100
+        : 0;
+
+    const rawTotalMb = (citizens * VOICE_NOTE_KB) / 1000;
+    const meshTotalMb = (citizens * BEACON_KB) / 1000;
     const savedMb = Math.max(0, rawTotalMb - meshTotalMb);
-    const spectrumSavedPct = 98.4;
+    const spectrumSavedPct = rawTotalMb > 0 ? (savedMb / rawTotalMb) * 100 : 0;
 
     return {
       localNpuTurns,
@@ -84,7 +95,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
         ? Math.round(
             beacons.reduce((sum, b) => sum + b.beaconBytes, 0) / beacons.length
           )
-        : 291;
+        : null;
 
     const piiScrubbedCount = beacons.reduce(
       (sum, b) => sum + b.piiRedactedTypes.length,
@@ -95,7 +106,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
       const edgeRecords = telemetry.filter(
         (t) => t.modeConfigured !== 'ONLY_IN_CLOUD'
       );
-      if (edgeRecords.length === 0) return 68;
+      if (edgeRecords.length === 0) return null;
       return Math.round(
         edgeRecords.reduce((s, r) => s + r.latencyMs, 0) / edgeRecords.length
       );
@@ -260,7 +271,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-[#F2B84B]/14 text-[#F2B84B] text-[10.5px] font-mono font-medium">
-                    99.0% QUOTA SAVED
+                    {metrics.quotaReductionPct.toFixed(1)}% FEWER CLOUD CALLS
                   </span>
                   <Sparkles className="w-4 h-4 text-[#F2B84B] shrink-0" />
                 </div>
@@ -272,7 +283,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
                 </div>
                 <p className="text-[11.5px] text-[#8A919E] leading-relaxed">
                   20 beacons fused per Relay Mule uplink (<code className="text-[#F2B84B] text-[10.5px]">ONLY_IN_CLOUD</code>) ·{' '}
-                  <strong className="text-[#F3F4F6] font-medium">99.0% Cloud API Call &amp; Quota Reduction</strong>.
+                  <strong className="text-[#F3F4F6] font-medium">{metrics.quotaReductionPct.toFixed(1)}% fewer cloud calls</strong> than sending all {metrics.unbatchedCloudBaseline.toLocaleString()} turns to the cloud.
                 </p>
               </div>
               <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] tabular-nums">
@@ -290,7 +301,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-[#B7E852]/12 text-[#B7E852] text-[10.5px] font-mono font-medium">
-                    98.4% SPECTRUM SAVED
+                    {metrics.spectrumSavedPct.toFixed(1)}% SPECTRUM SAVED
                   </span>
                   <Radio className="w-4 h-4 text-[#B7E852] shrink-0" />
                 </div>
@@ -301,20 +312,20 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
                   {metrics.savedMb.toFixed(1)} MB
                 </div>
                 <p className="text-[11.5px] text-[#8A919E] leading-relaxed">
-                  Raw voice/text (~18 KB/SOS = {metrics.rawTotalMb.toFixed(1)} MB) vs ZeroBar &lt;300B JSON ({metrics.meshTotalMb.toFixed(1)} MB) ·{' '}
-                  <strong className="text-[#B7E852] font-medium">98.4% Mesh Spectrum Saved</strong>.
+                  A 10 s voice note per SOS (18 KB, {metrics.rawTotalMb.toFixed(1)} MB) vs a 290 B beacon ({metrics.meshTotalMb.toFixed(1)} MB) ·{' '}
+                  <strong className="text-[#B7E852] font-medium">{metrics.spectrumSavedPct.toFixed(1)}% less airtime</strong>.
                 </p>
               </div>
               <div className="pt-2.5 border-t border-white/[0.06] space-y-1.5">
                 <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#B7E852]"
-                    style={{ width: '98.4%' }}
+                    style={{ width: `${metrics.spectrumSavedPct.toFixed(1)}%` }}
                   />
                 </div>
                 <div className="flex items-center justify-between text-[10.5px] text-[#8A919E] tabular-nums">
                   <span>P2P RTCDataChannel</span>
-                  <span className="text-[#B7E852] font-medium">&lt;300 B / SOS</span>
+                  <span className="text-[#B7E852] font-medium">&lt;400 B / SOS</span>
                 </div>
               </div>
             </div>
@@ -367,7 +378,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-[#B7E852]/12 text-[#B7E852] text-[10.5px] font-mono">
-                  ~{liveSummary.avgEdgeLatencyMs} ms
+                  {liveSummary.avgEdgeLatencyMs === null ? 'no calls yet' : `~${liveSummary.avgEdgeLatencyMs} ms`}
                 </span>
               </div>
 
@@ -387,7 +398,7 @@ export const SurgeBenchmarksModal: React.FC<SurgeBenchmarksModalProps> = ({
                 <div>
                   <div className="text-[11px] text-[#8A919E]">Avg Beacon Wire Size</div>
                   <div className="text-[16px] font-semibold text-[#F3F4F6] mt-0.5">
-                    {liveSummary.avgBeaconBytes} B
+                    {liveSummary.avgBeaconBytes === null ? 'no beacons yet' : `${liveSummary.avgBeaconBytes} B`}
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-white/[0.06] text-[#D1D5DB] text-[10.5px] font-mono">

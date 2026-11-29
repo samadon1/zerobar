@@ -6,6 +6,7 @@ import {
   setOnDeviceAbortSignal,
   warmOnDeviceModel,
 } from './firebase';
+import { scrubWithRules } from './piiRules';
 import type {
   CloudIncidentBrief,
   CompactBeaconPayload,
@@ -301,31 +302,7 @@ function applyModelPiiSpans(
 
 /** Literal identifiers the rules scrubber matches, for the local proof view. */
 function rulesMatchedSpans(raw: string): string[] {
-  const found: string[] = [];
-  const patterns = [
-    /\b\d{3}-\d{2}-\d{4}\b/g,
-    /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g,
-    /(?:Med(?:ical)?\s*ID\s*#?\s*[\w-]+)/gi,
-  ];
-  for (const pat of patterns) {
-    for (const m of raw.matchAll(pat)) found.push(m[0]);
-  }
-  for (const m of raw.matchAll(
-    /(?:[Mm]y name is|[Ss]oy|[Nn]urse|[Hh]usband)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g
-  )) {
-    found.push(m[1]);
-  }
-  for (const m of raw.matchAll(
-    /\b(\d{2,5})\s+[A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd)\b/g
-  )) {
-    found.push(m[1]);
-  }
-  for (const m of raw.matchAll(
-    /\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/gi
-  )) {
-    found.push(m[0]);
-  }
-  return found;
+  return scrubWithRules(raw).spans;
 }
 
 /** Pure helpers exposed for unit tests only. */
@@ -433,64 +410,22 @@ function extractJsonBlock<T>(text: string): T | null {
 }
 
 /**
- * Deterministic zero-network local PII scrubber used as fallback if Chrome
- * Gemini Nano is unavailable on the host browser. Guarantees raw PII NEVER
- * leaves the device even when no model is available.
+ * Deterministic local PII scrubber (see piiRules.ts). Runs on every report,
+ * with or without an on-device model.
  */
 function deterministicLocalPiiScrub(raw: string): {
   redacted: string;
   piiTypes: string[];
 } {
-  const piiTypes = new Set<string>();
-  let out = raw;
-
-  // SSNs
-  if (/\b\d{3}-\d{2}-\d{4}\b/.test(out)) {
-    piiTypes.add('SSN');
-    out = out.replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[SSN_REDACTED]');
-  }
-  // Phone numbers
-  if (/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/.test(out)) {
-    piiTypes.add('PHONE');
-    out = out.replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, '[PHONE_REDACTED]');
-  }
-  // Medical IDs
-  if (/(?:Med(?:ical)?\s*ID\s*#?\s*[\w-]+)/i.test(out)) {
-    piiTypes.add('MEDICAL_ID');
-    out = out.replace(/(?:Med(?:ical)?\s*ID\s*#?\s*[\w-]+)/gi, '[MED_ID]');
-  }
-  // Named self-introductions ("My name is X Y", "Soy X Y", "Nurse X Y")
-  const namePatterns = [
-    /(my name is|soy|nurse|husband)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi,
-  ];
-  for (const pat of namePatterns) {
-    if (pat.test(out)) {
-      piiTypes.add('PERSON_NAME');
-      out = out.replace(pat, '$1 [PERSON]');
-    }
-  }
-  // Street numbers ("412 Cedar Street" -> "Cedar Street")
-  if (/\b\d{2,5}\s+([A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd))\b/.test(out)) {
-    piiTypes.add('EXACT_ADDRESS');
-    out = out.replace(
-      /\b\d{2,5}\s+([A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd))\b/g,
-      '[BLOCK] $1'
-    );
-  }
-  // Unit numbers ("Apt 4B", "Unit 12") pinpoint a household
-  if (/\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/i.test(out)) {
-    piiTypes.add('EXACT_ADDRESS');
-    out = out.replace(/\s*\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/gi, '');
-  }
-
-  return { redacted: out, piiTypes: Array.from(piiTypes) };
+  const { redacted, piiTypes } = scrubWithRules(raw);
+  return { redacted, piiTypes };
 }
 
 function truncateCleanWordBoundary(input: string, maxChars = 95): string {
   const normalized = input
     .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '')
     .replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, '')
-    .replace(/\[(?:PERSON|SSN_REDACTED|PHONE_REDACTED|MED_ID|BLOCK)\]/g, '')
+    .replace(/\[(?:PERSON|SSN_REDACTED|PHONE_REDACTED|EMAIL|MED_ID|BLOCK)\]/g, '')
     .replace(/[—–]+/g, '; ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s,;:.!-]+/, '')
@@ -514,31 +449,7 @@ function truncateCleanWordBoundary(input: string, maxChars = 95): string {
 export function synthesizeClinicalTriageSummary(redacted: string): string {
   const lower = redacted.toLowerCase();
 
-  // High-precision clinical syntheses for canonical disaster scenarios
-  if (
-    lower.includes('cedar street') &&
-    lower.includes('insulin') &&
-    (lower.includes('82') || lower.includes('stairwell'))
-  ) {
-    return '2 trapped 2nd flr Cedar St; 82yo T1D critical insulin <2h; gas leak + collapsed stairs';
-  }
-
-  if (
-    lower.includes('harbor bridge') &&
-    lower.includes('north ramp') &&
-    (lower.includes('north ave') || lower.includes('bleeding'))
-  ) {
-    return 'Harbor Bridge North ramp collapsed; 4 injured motorists bleeding; N approach blocked';
-  }
-
-  if (
-    lower.includes('oakview clinic') &&
-    lower.includes('oxygen') &&
-    lower.includes('pine st')
-  ) {
-    return 'Oakview Clinic backup O2 <45m for 3 post-op patients; Pine St South approach clear';
-  }
-
+  // The summary is derived from the redacted report itself, never from a template.
   // Generic / 12-tile SOS Grid / custom citizen input cleaner
   let cleaned = redacted
     // Defense-in-depth: strip any unredacted SSN or phone pattern
@@ -566,7 +477,7 @@ export function synthesizeClinicalTriageSummary(redacted: string): string {
       /\b(?:SSN|tel|phone|med(?:ical)?\s*id)\s*[:#]?\s*\[(?:SSN_REDACTED|PHONE_REDACTED|MED_ID)\]\s*[,;.-]*/gi,
       ''
     )
-    .replace(/\[(?:PERSON|SSN_REDACTED|PHONE_REDACTED|MED_ID|BLOCK)\]/g, '')
+    .replace(/\[(?:PERSON|SSN_REDACTED|PHONE_REDACTED|EMAIL|MED_ID|BLOCK)\]/g, '')
     .replace(/\bplease\s+help(?:\s+us)?\s*[!.,;:-]*/gi, '')
     .replace(/\burgent\s+sector\s+\d+\s+sos\s*:\s*/gi, '')
     .replace(/\b(?:no|zero)\s+cell\s+signal[^.!?;]*[.!?;]?/gi, '')
@@ -634,8 +545,8 @@ export function buildLocalFallbackTriage(
   if (lower.includes('collapsed') || lower.includes('stairwell')) {
     haz.push('STRUCTURAL_COLLAPSE');
   }
-  if (lower.includes('south approach') || lower.includes('pine st')) {
-    haz.push('ALT_ROUTE_PINE_ST_CLEAR');
+  if (/\b(?:still\s+)?(?:clear|open|passable)\b/.test(lower) && /\b(?:approach|route|road|st|street|ave|lane|bridge)\b/.test(lower)) {
+    haz.push('ALT_ROUTE_CLEAR');
   }
 
   // Extract headcount heuristic
@@ -648,7 +559,7 @@ export function buildLocalFallbackTriage(
   const survivalSteps: string[] = [];
   if (haz.includes('GAS_LEAK')) {
     survivalSteps.push(
-      'Do NOT flip light switches or ignite flames; move to an upwind window away from the alley.'
+      'Do NOT flip light switches or ignite flames; move upwind, away from the smell of gas.'
     );
   }
   if (med.includes('INSULIN_URGENT')) {
@@ -668,7 +579,7 @@ export function buildLocalFallbackTriage(
   }
   if (survivalSteps.length < 3) {
     survivalSteps.push(
-      'Keep phone screen dimmed & Airplane Mode ON; ZeroBar will auto-gossip your 300B beacon to passing relays.'
+      'Dim the screen to save battery and stay put; your beacon is queued for the next relay in range.'
     );
   }
 
@@ -765,7 +676,7 @@ async function runCitizenDistress(
   if (modelsAllowed() && rt.privacyVaultModel && onDeviceAllowed()) {
     const tWarm = performance.now();
     const warm = await warmOnDeviceModel();
-    console.info(`[ZeroBar] on-device model ${warm ? 'ready' : 'unavailable'} (waited ${elapsedMs(tWarm)} ms)`);
+    console.debug(`[ZeroBar] on-device model ${warm ? 'ready' : 'unavailable'} (waited ${elapsedMs(tWarm)} ms)`);
     if (!warm) onDeviceCooldownUntil = Date.now() + ON_DEVICE_COOLDOWN_MS;
   }
   t0 = performance.now(); // latency measures the scrub, not the model load
@@ -789,10 +700,10 @@ Report: ${rawInput}`;
         removedSpans = applied.removed;
         vaultSource = mapSdkSource(res.response.inferenceSource, 'ON_DEVICE');
       }
-      console.info(`[ZeroBar] vault ran ${vaultSource} in ${elapsedMs(t0)} ms`);
+      console.debug(`[ZeroBar] vault ran ${vaultSource} in ${elapsedMs(t0)} ms`);
     } catch (err) {
       // On-device model unavailable: the rules scrubber below does the work
-      console.info(`[ZeroBar] vault fell back to rules after ${elapsedMs(t0)} ms:`, String(err));
+      console.debug(`[ZeroBar] vault fell back to rules after ${elapsedMs(t0)} ms:`, String(err));
     }
   }
 
@@ -884,10 +795,10 @@ Shape: {"payload":{"sev":"","cat":"","ppl":1,"med":[],"haz":[],"loc":"","sum":""
           node.online ? 'IN_CLOUD' : 'ON_DEVICE'
         );
       }
-      console.info(`[ZeroBar] triage ran ${triageSource} in ${elapsedMs(t1)} ms`);
+      console.debug(`[ZeroBar] triage ran ${triageSource} in ${elapsedMs(t1)} ms`);
     } catch (err) {
       // Fall through to local deterministic engine
-      console.info(`[ZeroBar] triage fell back to rules after ${elapsedMs(t1)} ms:`, String(err));
+      console.debug(`[ZeroBar] triage fell back to rules after ${elapsedMs(t1)} ms:`, String(err));
     }
   }
 
@@ -1106,52 +1017,53 @@ Return ONLY valid JSON:
 
   // Deterministic local synthesis when Cloud Gemini cannot be reached (offline, quota, no config)
   if (incidents.length === 0) {
-    const hasBridgeConflict =
-      syncedBeacons.some((b) => b.payload.sum.toLowerCase().includes('bridge')) &&
-      syncedBeacons.some((b) => b.payload.sum.toLowerCase().includes('pine'));
+    // Local rules can group and rank beacons. They cannot weigh one witness
+    // against another: that is what the cloud fusion step is for, so a route
+    // conflict is flagged here and left unresolved.
+    const ACTION_FOR_TAG: Record<string, string> = {
+      INSULIN_URGENT: 'Send medics with insulin.',
+      OXYGEN_DEPLETION: 'Send an oxygen resupply.',
+      TRAUMA_BLEEDING: 'Send trauma care.',
+      NON_AMBULATORY: 'Bring extraction gear for people who cannot walk.',
+      GAS_LEAK: 'Send a gas shutoff crew and approach from upwind.',
+      STRUCTURAL_COLLAPSE: 'Expect structural collapse on arrival.',
+      ROUTE_BLOCKED: 'Treat the reported route as blocked until confirmed.',
+      ALT_ROUTE_CLEAR: 'A clear approach was reported; confirm before routing.',
+    };
+    const label = (tag: string) =>
+      tag.charAt(0) + tag.slice(1).toLowerCase().replace(/_/g, ' ');
+    const blocked = syncedBeacons.some((b) => b.payload.haz.includes('ROUTE_BLOCKED'));
+    const clear = syncedBeacons.some((b) => b.payload.haz.includes('ALT_ROUTE_CLEAR'));
+    const routeConflict = blocked && clear;
 
     const grouped = new Map<string, TriageBeacon[]>();
     for (const b of syncedBeacons) {
-      const key =
-        b.payload.sum.toLowerCase().includes('bridge')
-          ? 'HARBOR_BRIDGE_CORRIDOR'
-          : b.payload.cat + '_' + b.originNodeId;
+      const key = `${b.payload.cat}|${b.payload.loc}`;
       const arr = grouped.get(key) || [];
       arr.push(b);
       grouped.set(key, arr);
     }
 
     let idx = 1;
-    for (const [key, group] of grouped.entries()) {
+    for (const group of grouped.values()) {
       const top = group[0];
-      const totalPpl = group.reduce((acc, g) => acc + g.payload.ppl, 0);
-      const isBridge = key === 'HARBOR_BRIDGE_CORRIDOR';
+      const tags = Array.from(
+        new Set(group.flatMap((g) => [...g.payload.med, ...g.payload.haz]))
+      );
+      const actions = tags.map((t) => ACTION_FOR_TAG[t]).filter(Boolean);
       incidents.push({
         id: `INC-0${idx++}`,
-        title: isBridge
-          ? 'Harbor Bridge Partial Collapse + Corridor Split'
-          : top.payload.med.includes('INSULIN_URGENT')
-          ? 'Trapped Medical Extraction (Insulin + Gas Leak)'
-          : top.payload.med.includes('OXYGEN_DEPLETION')
-          ? 'Oakview Clinic Oxygen Reserve Failure'
-          : `${top.payload.cat} Alert · ${top.payload.loc}`,
+        title: `${tags.length > 0 ? label(tags[0]) : label(top.payload.cat)} · ${top.payload.loc}`,
         severity: group.some((g) => g.payload.sev === 'CRITICAL')
           ? 'CRITICAL'
           : top.payload.sev,
         mergedBeaconIds: group.map((g) => g.id),
-        estimatedPeople: totalPpl,
+        estimatedPeople: group.reduce((acc, g) => acc + g.payload.ppl, 0),
         sector: top.payload.loc,
-        actionPlan: isBridge
-          ? 'Reroute EMS away from North Ave debris; dispatch trauma unit via verified clear Pine St South approach.'
-          : top.payload.med.includes('INSULIN_URGENT')
-          ? 'Dispatch Hazmat + Paramedic extraction team with cold-pack insulin & gas shutoff gear.'
-          : top.payload.med.includes('OXYGEN_DEPLETION')
-          ? 'Deploy mobile O2 cylinder van & portable generator via Pine St corridor immediately.'
-          : 'Assign nearest relay responder for visual confirmation & extraction.',
-        contradictionResolved:
-          isBridge && hasBridgeConflict
-            ? 'Resolved conflict between Witness A (North ramp blocked) & Oakview Nurse (South Pine St approach clear).'
-            : undefined,
+        actionPlan:
+          actions.length > 0
+            ? actions.slice(0, 3).join(' ')
+            : 'Send the nearest responder to confirm and assist.',
       });
     }
 
@@ -1165,11 +1077,10 @@ Return ONLY valid JSON:
     incidents.sort((a, b) => rank[a.severity] - rank[b.severity]);
 
     directives = syncedBeacons.map((b, i) => {
-      const msg = b.payload.med.includes('INSULIN_URGENT')
-        ? 'ACK: Hazmat+EMS dispatched w/ insulin via Pine St. ETA 14m. Stay upwind of alley.'
-        : b.payload.med.includes('OXYGEN_DEPLETION')
-        ? 'ACK: O2 resupply van en route via clear Pine St South. Prioritize critical beds.'
-        : 'ACK: Trauma unit rerouted via Pine St South (avoiding North Ave debris). Hold position.';
+      const need = [...b.payload.med, ...b.payload.haz][0];
+      const msg = `ACK ${b.id}: ${
+        need ? `${label(need).toLowerCase()} logged` : 'report logged'
+      }, queued for relay. Hold position if safe.`;
       return {
         id: `DIR-${Date.now()}-${i}`,
         targetNodeId: b.originNodeId,
@@ -1181,10 +1092,10 @@ Return ONLY valid JSON:
       };
     });
 
-    executiveSummary = `Fused ${syncedBeacons.length} compressed P2P mesh beacons into ${incidents.length} deduplicated priority incident(s). ${
-      hasBridgeConflict
-        ? 'Cross-referenced conflicting bridge reports to identify Pine St South as the sole viable EMS corridor.'
-        : 'Generated compact <1KB tactical directives queued for relay downlink into the blackout zone.'
+    executiveSummary = `Local rules grouped ${syncedBeacons.length} beacons into ${incidents.length} incident(s), ranked by severity. ${
+      routeConflict
+        ? 'Route reports conflict (one blocked, one clear) and are left for Cloud Gemini to reconcile.'
+        : 'Acknowledgements are queued for relay into the blackout zone.'
     }`;
   }
 

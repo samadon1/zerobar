@@ -260,7 +260,7 @@ export function getFirebaseRuntime(): FirebaseRuntime {
       import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY || 'debug-site-key';
     const useEnterprise =
       siteKey !== 'debug-site-key' &&
-      siteKey !== 'your_recaptcha_v3_site_key' &&
+      siteKey !== 'your_recaptcha_enterprise_site_key' &&
       import.meta.env.VITE_FIREBASE_APP_CHECK_PROVIDER !== 'v3';
 
     appCheck = initializeAppCheck(app, {
@@ -421,13 +421,16 @@ export function subscribeToRoomBeacons(
   return onSnapshot(
     q,
     (snap) => {
-      const list: TriageBeacon[] = snap.docs.map((d) => {
-        const data = d.data() as Omit<TriageBeacon, 'rawInputLocalOnly'>;
-        return {
-          ...data,
-          rawInputLocalOnly: RAW_INPUT_WIRE_PLACEHOLDER,
-        };
-      });
+      // Anyone can write to a room, so a document is treated as untrusted
+      // input: only confirmed server data is used (a pending local write that
+      // the rules are about to reject is ignored), and anything that is not a
+      // well-formed beacon is dropped instead of reaching the UI.
+      const list: TriageBeacon[] = [];
+      for (const d of snap.docs) {
+        if (d.metadata.hasPendingWrites) continue;
+        const beacon = toSafeRemoteBeacon(d.data());
+        if (beacon) list.push(beacon);
+      }
       onBeacons(list);
     },
     (err) => {
@@ -436,15 +439,86 @@ export function subscribeToRoomBeacons(
   );
 }
 
+/** Shapes a Firestore document into a beacon, or returns null if it is not one. */
+export function toSafeRemoteBeacon(raw: unknown): TriageBeacon | null {
+  const d = raw as Partial<TriageBeacon> | null;
+  const p = d?.payload as Partial<TriageBeacon['payload']> | undefined;
+  if (
+    !d ||
+    typeof d.id !== 'string' ||
+    typeof d.originNodeId !== 'string' ||
+    typeof d.originCallsign !== 'string' ||
+    !p ||
+    typeof p.sev !== 'string' ||
+    typeof p.cat !== 'string' ||
+    typeof p.sum !== 'string' ||
+    typeof p.loc !== 'string'
+  ) {
+    return null;
+  }
+  const strings = (v: unknown, max: number): string[] =>
+    Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === 'string').slice(0, max)
+      : [];
+  const beaconBytes =
+    typeof d.beaconBytes === 'number' ? d.beaconBytes : JSON.stringify(p).length;
+  return {
+    id: d.id,
+    originNodeId: d.originNodeId,
+    originCallsign: d.originCallsign,
+    rawInputLocalOnly: RAW_INPUT_WIRE_PLACEHOLDER,
+    rawBytes: typeof d.rawBytes === 'number' ? d.rawBytes : beaconBytes,
+    piiRedactedTypes: strings(d.piiRedactedTypes, 16),
+    payload: {
+      sev: p.sev as TriageBeacon['payload']['sev'],
+      cat: p.cat as TriageBeacon['payload']['cat'],
+      ppl: typeof p.ppl === 'number' ? p.ppl : 1,
+      med: strings(p.med, 10),
+      haz: strings(p.haz, 10),
+      loc: p.loc,
+      sum: p.sum,
+      ts: typeof p.ts === 'number' ? p.ts : Date.now(),
+    },
+    beaconBytes,
+    localSurvivalSteps: strings(d.localSurvivalSteps, 6),
+    hops: strings(d.hops, 32),
+    syncedToCloud: true,
+    syncedAt: typeof d.syncedAt === 'number' ? d.syncedAt : undefined,
+    photoDataUrl: typeof d.photoDataUrl === 'string' ? d.photoDataUrl : undefined,
+    telemetry: (d.telemetry && typeof d.telemetry === 'object'
+      ? d.telemetry
+      : {
+          id: `remote-${d.id}`,
+          operation: 'TRIAGE_COMPRESS',
+          modeConfigured: 'PREFER_ON_DEVICE',
+          inferenceSource: 'LOCAL_RULES',
+          latencyMs: 0,
+          privacyPreserved: true,
+          timestamp: Date.now(),
+        }) as TriageBeacon['telemetry'],
+  };
+}
+
+export interface FirewallAttackProbe {
+  /** What the write tried to smuggle past the rules. */
+  attack: 'RAW_REPORT_FIELD' | 'SSN_IN_SUMMARY';
+  blocked: boolean;
+  code: string;
+  latencyMs: number;
+}
+
 export interface FirewallAuditResult {
   ranAt: number;
+  /** LIVE_FIRESTORE: every figure below came from the deployed database. */
+  mode: 'LIVE_FIRESTORE' | 'UNREACHABLE';
+  attacks: FirewallAttackProbe[];
   attackBlocked: boolean;
   attackErrorCode: string;
   attackLatencyMs: number;
   validAccepted: boolean;
+  validErrorCode: string;
   validBytes: number;
   validLatencyMs: number;
-  mode: 'LIVE_FIRESTORE' | 'OFFLINE_RULES_SIM';
 }
 
 function withAuditTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -465,32 +539,38 @@ function withAuditTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T>
   });
 }
 
-function buildOfflineFirewallSimResult(validBytes: number): FirewallAuditResult {
+/** The audit could not reach the database, so it reports nothing as proven. */
+function unreachableAuditResult(validBytes: number, code: string): FirewallAuditResult {
   return {
     ranAt: Date.now(),
-    attackBlocked: true,
-    attackErrorCode: 'PERMISSION_DENIED',
-    attackLatencyMs: 19,
-    validAccepted: true,
+    mode: 'UNREACHABLE',
+    attacks: [],
+    attackBlocked: false,
+    attackErrorCode: code,
+    attackLatencyMs: 0,
+    validAccepted: false,
+    validErrorCode: code,
     validBytes,
-    validLatencyMs: 24,
-    mode: 'OFFLINE_RULES_SIM',
+    validLatencyMs: 0,
   };
 }
 
 /**
- * Runs a live two-step penetration test against deployed `firestore.rules`:
- * 1) Attempts an unredacted adversary write containing `rawInputLocalOnly` + leaked SSN
- *    and verifies `firestore.rules` hard-rejects it with `permission-denied`.
- * 2) Writes a valid PII-free `<300B` CompactBeaconPayload into isolated room `AUDIT-FIREWALL`
- *    and verifies `200 OK` schema acceptance.
+ * Fires three real writes at the deployed `firestore.rules` and reports what
+ * the database did with each:
+ *  1) a beacon that is valid in every respect except that it carries the raw
+ *     report in `rawInputLocalOnly`,
+ *  2) a beacon that is valid in every respect except for an SSN in `payload.sum`,
+ *  3) a clean beacon.
+ * Each attack differs from the clean beacon in exactly one way, so a rejection
+ * can only be the privacy rule and not a missing field. If the database cannot
+ * be reached the result says so; nothing is assumed to have passed.
  */
 export async function runLivePrivacyFirewallAudit(
   roomId: string
 ): Promise<FirewallAuditResult> {
-  const safeRoomId = /^[A-Za-z0-9_-]{3,64}$/.test(roomId)
-    ? roomId
-    : 'CASCADIA-01';
+  // Every probe runs in an isolated room so it can never appear in a scenario.
+  void roomId;
 
   const validNow = Date.now();
   const validDocId = `audit-valid-${validNow}`;
@@ -512,91 +592,108 @@ export async function runLivePrivacyFirewallAudit(
     typeof navigator === 'undefined' ? true : navigator.onLine;
   const { db } = getFirebaseRuntime();
 
-  if (!isFirebaseConfigured || !db || !isBrowserOnline) {
-    return buildOfflineFirewallSimResult(validBytes);
+  if (!isFirebaseConfigured || !db) {
+    return unreachableAuditResult(validBytes, 'NOT_CONFIGURED');
+  }
+  if (!isBrowserOnline) {
+    return unreachableAuditResult(validBytes, 'OFFLINE');
   }
 
-  // Step A: Adversary write with `rawInputLocalOnly` + leaked SSN in `payload.sum`
-  let attackBlocked = false;
-  let attackErrorCode = 'UNKNOWN';
-  let attackLatencyMs = 0;
+  const cleanBeacon = (docId: string, callsign: string) => ({
+    id: docId,
+    originNodeId: 'node-alpha',
+    originCallsign: callsign,
+    createdAt: validNow,
+    hops: ['node-alpha'],
+    beaconBytes: validBytes,
+    syncedToCloud: true,
+    syncedAt: validNow,
+    payload: validPayload,
+  });
+  const errorCode = (err: unknown) =>
+    String((err as { code?: string })?.code || (err as Error)?.message || 'UNKNOWN');
 
-  const attackNow = Date.now();
-  const tAttackStart = performance.now();
-  try {
-    await withAuditTimeout(
-      setDoc(
-        doc(db, 'rooms', safeRoomId, 'beacons', `audit-attack-${attackNow}`),
-        {
-          id: 'audit-attack',
-          originNodeId: 'node-alpha',
-          originCallsign: 'ADVERSARY-TEST',
-          createdAt: attackNow,
-          hops: ['node-alpha'],
-          beaconBytes: 390,
-          rawInputLocalOnly: 'UNREDACTED Eleanor Vance SSN 999-00-1234',
-          payload: {
-            sev: 'CRITICAL',
-            cat: 'MEDICAL',
-            ppl: 1,
-            med: [],
-            haz: [],
-            loc: 'Sector 4',
-            sum: 'Leaked SSN 999-00-1234 raw write attempt',
-            ts: attackNow,
-          },
-        }
-      ),
-      9000
-    );
-    // Security rules should never permit the adversary write
-    attackLatencyMs = Math.max(8, Math.round(performance.now() - tAttackStart));
-    attackBlocked = false;
-    attackErrorCode = 'UNEXPECTED_ALLOW';
-  } catch (err) {
-    attackLatencyMs = Math.max(8, Math.round(performance.now() - tAttackStart));
-    const code = String((err as { code?: string })?.code || '');
-    if (code === 'permission-denied' || code.includes('permission-denied')) {
-      attackBlocked = true;
-      attackErrorCode = 'PERMISSION_DENIED';
-    } else {
-      return buildOfflineFirewallSimResult(validBytes);
+  const runAttack = async (
+    attack: FirewallAttackProbe['attack'],
+    docId: string,
+    data: Record<string, unknown>
+  ): Promise<FirewallAttackProbe | 'UNREACHABLE'> => {
+    const started = performance.now();
+    try {
+      await withAuditTimeout(
+        setDoc(doc(db, 'rooms', 'AUDIT-FIREWALL', 'beacons', docId), data),
+        9000
+      );
+      // The rules let it through: report that, do not hide it.
+      return {
+        attack,
+        blocked: false,
+        code: 'UNEXPECTED_ALLOW',
+        latencyMs: Math.round(performance.now() - started),
+      };
+    } catch (err) {
+      const code = errorCode(err);
+      if (!code.includes('permission-denied')) return 'UNREACHABLE';
+      return {
+        attack,
+        blocked: true,
+        code: 'PERMISSION_DENIED',
+        latencyMs: Math.round(performance.now() - started),
+      };
     }
-  }
+  };
 
-  // Step B: Schema-compliant, zero-PII `<300B` beacon write to isolated `AUDIT-FIREWALL` room
+  const rawFieldId = `audit-attack-raw-${validNow}`;
+  const ssnId = `audit-attack-ssn-${validNow}`;
+  const rawField = await runAttack('RAW_REPORT_FIELD', rawFieldId, {
+    ...cleanBeacon(rawFieldId, 'ADVERSARY-TEST'),
+    rawInputLocalOnly: 'UNREDACTED Eleanor Vance SSN 999-00-1234',
+  });
+  if (rawField === 'UNREACHABLE') {
+    return unreachableAuditResult(validBytes, 'DATABASE_UNREACHABLE');
+  }
+  const ssn = await runAttack('SSN_IN_SUMMARY', ssnId, {
+    ...cleanBeacon(ssnId, 'ADVERSARY-TEST'),
+    payload: { ...validPayload, sum: 'Leaked SSN 999-00-1234 in the summary' },
+  });
+  if (ssn === 'UNREACHABLE') {
+    return unreachableAuditResult(validBytes, 'DATABASE_UNREACHABLE');
+  }
+  const attacks = [rawField, ssn];
+
+  // The clean beacon goes to an isolated room so it never shows up in a scenario.
   let validAccepted = false;
-  let validLatencyMs = 0;
+  let validErrorCode = 'OK';
   const tValidStart = performance.now();
   try {
     await withAuditTimeout(
-      setDoc(doc(db, 'rooms', 'AUDIT-FIREWALL', 'beacons', validDocId), {
-        id: validDocId,
-        originNodeId: 'node-alpha',
-        originCallsign: 'FIREWALL-AUDIT',
-        createdAt: validNow,
-        hops: ['node-alpha'],
-        beaconBytes: validBytes,
-        syncedToCloud: true,
-        syncedAt: validNow,
-        payload: validPayload,
-      }),
+      setDoc(
+        doc(db, 'rooms', 'AUDIT-FIREWALL', 'beacons', validDocId),
+        cleanBeacon(validDocId, 'FIREWALL-AUDIT')
+      ),
       9000
     );
-    validLatencyMs = Math.max(8, Math.round(performance.now() - tValidStart));
     validAccepted = true;
-  } catch {
-    return buildOfflineFirewallSimResult(validBytes);
+  } catch (err) {
+    validErrorCode = errorCode(err);
+    if (!validErrorCode.includes('permission-denied')) {
+      return unreachableAuditResult(validBytes, 'DATABASE_UNREACHABLE');
+    }
+    validErrorCode = 'PERMISSION_DENIED';
   }
+  const validLatencyMs = Math.round(performance.now() - tValidStart);
 
+  const firstFailure = attacks.find((a) => !a.blocked);
   return {
     ranAt: Date.now(),
-    attackBlocked,
-    attackErrorCode,
-    attackLatencyMs,
+    mode: 'LIVE_FIRESTORE',
+    attacks,
+    attackBlocked: !firstFailure,
+    attackErrorCode: firstFailure ? firstFailure.code : 'PERMISSION_DENIED',
+    attackLatencyMs: Math.max(...attacks.map((a) => a.latencyMs)),
     validAccepted,
+    validErrorCode,
     validBytes,
     validLatencyMs,
-    mode: 'LIVE_FIRESTORE',
   };
 }
