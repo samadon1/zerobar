@@ -29,13 +29,23 @@ import {
   Wind,
 } from 'lucide-react';
 import type { MeshNode, TacticalDirective, TriageBeacon } from '../types/mesh';
-import { processCitizenDistress } from '../services/hybridEngine';
+import {
+  getLocalVaultSpans,
+  processCitizenDistressProgressive,
+  type DistressResult,
+} from '../services/hybridEngine';
 import { syncBeaconToFirestore } from '../services/firebase';
 
 interface MobileFieldViewProps {
   roomId: string;
   onExitMobile?: () => void;
   onBeaconCreated: (beacon: TriageBeacon) => void;
+  /** Called when the on-device model finishes and replaces the instant local-rules preview. */
+  onBeaconRefined?: (
+    previewId: string,
+    refined: DistressResult,
+    preview: DistressResult
+  ) => void;
   receivedDirectives: TacticalDirective[];
 }
 
@@ -169,53 +179,84 @@ function buildSosMessageFromCategories(categoryIds: string[]): string {
  * Visually strikes through local PII spans so judges can verify at a glance
  * what ONLY_ON_DEVICE scrubbed locally before P2P broadcast.
  */
-function renderStruckThroughPii(raw: string): React.ReactNode[] {
-  const piiRegex =
-    /(\b\d{3}-\d{2}-\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b|Med(?:ical)?\s*ID\s*#?\s*[\w-]+|\b\d{2,5}\s+[A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd)(?:\s+Apt\s+[\w-]+)?|(?:my name is|soy|nurse)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi;
+const STRUCK_CLASS =
+  'line-through decoration-[#D9383A] decoration-2 bg-[#D9383A]/12 text-[#991B1B] font-semibold px-1 rounded';
 
+/** Character ranges to strike: what the vault recorded as removed, else a rules estimate. */
+function piiStrikeRanges(
+  raw: string,
+  removedSpans?: string[]
+): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  if (removedSpans && removedSpans.length > 0) {
+    for (const span of removedSpans) {
+      if (!span) continue;
+      let from = raw.indexOf(span);
+      while (from !== -1) {
+        ranges.push([from, from + span.length]);
+        from = raw.indexOf(span, from + span.length);
+      }
+    }
+  }
+  if (ranges.length === 0) {
+    const piiRegex =
+      /(\b\d{3}-\d{2}-\d{4}\b|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b|Med(?:ical)?\s*ID\s*#?\s*[\w-]+|\b\d{2,5}(?=\s+[A-Z][a-z]+\s+(?:Street|St|Avenue|Ave|Road|Rd|Blvd)\b)|(?:my name is|soy|nurse|husband)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/gi;
+    let match: RegExpExecArray | null;
+    while ((match = piiRegex.exec(raw)) !== null) {
+      const prefix = match[0].match(/^(?:my name is|soy|nurse|husband)\s+/i);
+      const start = match.index + (prefix ? prefix[0].length : 0);
+      ranges.push([start, match.index + match[0].length]);
+    }
+  }
+  ranges.sort((x, y) => x[0] - y[0]);
+  const merged: Array<[number, number]> = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  return merged;
+}
+
+function renderStruckThroughPii(
+  raw: string,
+  removedSpans?: string[]
+): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = piiRegex.exec(raw)) !== null) {
-    if (match.index > lastIdx) {
-      parts.push(raw.slice(lastIdx, match.index));
-    }
-    const full = match[0];
-    const prefixMatch = full.match(/^(my name is|soy|nurse)\s+(.+)$/i);
-    if (prefixMatch) {
-      parts.push(`${prefixMatch[1]} `);
-      parts.push(
-        <span
-          key={`${match.index}-name`}
-          className="line-through decoration-[#D9383A] decoration-2 bg-[#D9383A]/12 text-[#991B1B] font-semibold px-1 rounded"
-        >
-          {prefixMatch[2]}
-        </span>
-      );
-    } else {
-      parts.push(
-        <span
-          key={`${match.index}-pii`}
-          className="line-through decoration-[#D9383A] decoration-2 bg-[#D9383A]/12 text-[#991B1B] font-semibold px-1 rounded"
-        >
-          {full}
-        </span>
-      );
-    }
-    lastIdx = piiRegex.lastIndex;
+  let cursor = 0;
+  for (const [start, end] of piiStrikeRanges(raw, removedSpans)) {
+    if (start > cursor) parts.push(raw.slice(cursor, start));
+    parts.push(
+      <span key={`${start}-${end}`} className={STRUCK_CLASS}>
+        {raw.slice(start, end)}
+      </span>
+    );
+    cursor = end;
   }
-
-  if (lastIdx < raw.length) {
-    parts.push(raw.slice(lastIdx));
-  }
+  if (cursor < raw.length) parts.push(raw.slice(cursor));
   return parts;
+}
+
+function sourceLabel(beacon: TriageBeacon): string {
+  const src = beacon.telemetry.inferenceSource;
+  const ms = beacon.telemetry.latencyMs;
+  const took = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+  const who =
+    src === 'ON_DEVICE'
+      ? 'Gemini Nano'
+      : src === 'IN_CLOUD'
+      ? 'Cloud Gemini'
+      : 'Local rules';
+  // A long "local rules" time means the on-device model hit its deadline.
+  if (src === 'SANDBOX_SIM' && ms >= 5000) return 'Nano timed out · local rules';
+  return `${who} · ${took}`;
 }
 
 export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
   roomId,
   onExitMobile,
   onBeaconCreated,
+  onBeaconRefined,
   receivedDirectives,
 }) => {
   const [callsign] = useState(
@@ -235,6 +276,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [lastBeacon, setLastBeacon] = useState<TriageBeacon | null>(null);
+  const [refining, setRefining] = useState(false);
 
   const [rightTab, setRightTab] = useState<RightPhoneTab>('grid');
   const [vaultBadge, setVaultBadge] = useState(false);
@@ -413,13 +455,43 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
         directivesReceived: [],
       };
 
+      // Instant answer from local rules; the on-device model refines it in place.
+      const syncOnline = !offlineMode;
+      setRefining(true);
       const [{ beacon }] = await Promise.all([
-        processCitizenDistress(virtualMobileNode, messageToSend, photoDataUrl),
+        processCitizenDistressProgressive(
+          virtualMobileNode,
+          messageToSend,
+          photoDataUrl,
+          (previewId, refined, preview) => {
+            setLastBeacon((prev) =>
+              prev && prev.id === previewId
+                ? {
+                    ...prev,
+                    rawBytes: refined.beacon.rawBytes,
+                    piiRedactedTypes: refined.beacon.piiRedactedTypes,
+                    payload: refined.beacon.payload,
+                    beaconBytes: refined.beacon.beaconBytes,
+                    localSurvivalSteps: refined.beacon.localSurvivalSteps,
+                    telemetry: refined.beacon.telemetry,
+                  }
+                : prev
+            );
+            onBeaconRefined?.(previewId, refined, preview);
+            if (syncOnline) {
+              syncBeaconToFirestore(roomId, {
+                ...refined.beacon,
+                id: previewId,
+              }).catch(() => {});
+            }
+          },
+          () => setRefining(false)
+        ),
         new Promise<void>((resolve) => window.setTimeout(resolve, 420)),
       ]);
       setLastBeacon(beacon);
       onBeaconCreated(beacon);
-      if (!offlineMode) {
+      if (syncOnline) {
         syncBeaconToFirestore(roomId, beacon).catch(() => {});
       }
       setVaultBadge(true);
@@ -1146,7 +1218,7 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                         <span>ONLY_ON_DEVICE</span>
                       </span>
                       <span className="text-[10px] font-mono font-semibold text-slate-500">
-                        {lastBeacon.id} · {lastBeacon.telemetry.latencyMs}ms
+                        {refining ? 'Refining on-device…' : sourceLabel(lastBeacon)}
                       </span>
                     </div>
 
@@ -1155,7 +1227,10 @@ export const MobileFieldView: React.FC<MobileFieldViewProps> = ({
                     </div>
 
                     <div className="rounded-xl bg-[#FFF8F8] border border-[#FECACA]/80 p-2.5 text-[11px] text-slate-700 leading-relaxed">
-                      {renderStruckThroughPii(lastBeacon.rawInputLocalOnly)}
+                      {renderStruckThroughPii(
+                        lastBeacon.rawInputLocalOnly,
+                        getLocalVaultSpans(lastBeacon.id)
+                      )}
                     </div>
 
                     {lastBeacon.piiRedactedTypes.length > 0 && (

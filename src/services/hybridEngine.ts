@@ -209,13 +209,18 @@ function applyModelPiiSpans(
   for (const sp of ordered) {
     if (!out.includes(sp.text)) continue;
     if (sp.type === 'EXACT_ADDRESS') {
+      // Keep the street name (responders need it), drop house number and unit.
+      const house = sp.text.match(/^\s*\d+[A-Za-z]?\s+/);
+      const unit = sp.text.match(
+        /[,\s]*\b(?:apt|apartment|unit|suite|ste|#)\s*[\w-]+\s*$/i
+      );
+      if (!house && !unit) continue; // nothing identifying to remove
       const street = sp.text
-        .replace(/^\s*\d+[A-Za-z]?\s+/, '')
-        .replace(/[,\s]*\b(?:apt|apartment|unit|suite|ste|#)\s*[\w-]+\s*$/i, '')
+        .slice(house ? house[0].length : 0, unit ? unit.index : undefined)
         .trim();
-      if (street === sp.text) continue; // no house number or unit to remove
       out = out.split(sp.text).join(`[BLOCK] ${street}`);
-      removed.push(sp.text.slice(0, sp.text.length - street.length).trim() || sp.text);
+      if (house) removed.push(house[0].trim());
+      if (unit) removed.push(unit[0].replace(/^[,\s]+/, '').trim());
     } else {
       out = out.split(sp.text).join(PII_TAG[sp.type]);
       removed.push(sp.text);
@@ -237,7 +242,7 @@ function rulesMatchedSpans(raw: string): string[] {
     for (const m of raw.matchAll(pat)) found.push(m[0]);
   }
   for (const m of raw.matchAll(
-    /(?:my name is|soy|nurse|husband)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g
+    /(?:[Mm]y name is|[Ss]oy|[Nn]urse|[Hh]usband)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g
   )) {
     found.push(m[1]);
   }
@@ -246,8 +251,25 @@ function rulesMatchedSpans(raw: string): string[] {
   )) {
     found.push(m[1]);
   }
+  for (const m of raw.matchAll(
+    /\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/gi
+  )) {
+    found.push(m[0]);
+  }
   return found;
 }
+
+/** Pure helpers exposed for unit tests only. */
+export const __test = {
+  applyModelPiiSpans: (...a: Parameters<typeof applyModelPiiSpans>) =>
+    applyModelPiiSpans(...a),
+  rulesMatchedSpans: (raw: string) => rulesMatchedSpans(raw),
+  deterministicLocalPiiScrub: (raw: string) => deterministicLocalPiiScrub(raw),
+  coerceModelPayload: (...a: Parameters<typeof coerceModelPayload>) =>
+    coerceModelPayload(...a),
+  buildLocalFallbackTriage: (...a: Parameters<typeof buildLocalFallbackTriage>) =>
+    buildLocalFallbackTriage(...a),
+};
 
 function elapsedMs(since: number): number {
   return Math.max(1, Math.round(performance.now() - since));
@@ -383,6 +405,11 @@ function deterministicLocalPiiScrub(raw: string): {
       /\b\d{2,5}\s+([A-Z][a-z]+\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd))\b/g,
       '[BLOCK] $1'
     );
+  }
+  // Unit numbers ("Apt 4B", "Unit 12") pinpoint a household
+  if (/\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/i.test(out)) {
+    piiTypes.add('EXACT_ADDRESS');
+    out = out.replace(/\s*\b(?:Apt|Apartment|Unit|Suite)\.?\s*#?\d[\w-]*/gi, '');
   }
 
   return { redacted: out, piiTypes: Array.from(piiTypes) };
@@ -622,7 +649,8 @@ export async function processCitizenDistressProgressive(
   node: MeshNode,
   rawInput: string,
   photoDataUrl: string | undefined,
-  onRefined: (previewId: string, refined: DistressResult, preview: DistressResult) => void
+  onRefined: (previewId: string, refined: DistressResult, preview: DistressResult) => void,
+  onSettled?: (previewId: string) => void
 ): Promise<DistressResult> {
   const preview = await runCitizenDistress(node, rawInput, photoDataUrl, {
     localOnly: true,
@@ -636,7 +664,8 @@ export async function processCitizenDistressProgressive(
       aliasLocalVaultSpans(refined.beacon.id, preview.beacon.id);
       onRefined(preview.beacon.id, refined, preview);
     })
-    .catch(() => undefined);
+    .catch(() => undefined)
+    .finally(() => onSettled?.(preview.beacon.id));
   return preview;
 }
 

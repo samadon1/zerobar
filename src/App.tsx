@@ -1459,6 +1459,7 @@ export default function App() {
               beacon,
             });
           }}
+          onBeaconRefined={applyRefinedBeacon}
           receivedDirectives={mobileDirectives}
         />
       ) : (

@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { __test } from './hybridEngine';
+
+const {
+  applyModelPiiSpans,
+  rulesMatchedSpans,
+  deterministicLocalPiiScrub,
+  coerceModelPayload,
+  buildLocalFallbackTriage,
+} = __test;
+
+const REPORT =
+  'My name is Elena Vance (SSN 419-28-9014, Tel 415-890-2319, Med ID #ZB-8842) residing at 412 Cedar Street Apt 4B. 2 trapped residents, critically low on insulin, gas smell.';
+
+describe('rules scrubber (always runs before a beacon leaves the device)', () => {
+  const { redacted, piiTypes } = deterministicLocalPiiScrub(REPORT);
+
+  it('removes every identifier in the sample report', () => {
+    for (const secret of ['Elena', 'Vance', '419-28-9014', '415-890-2319', 'ZB-8842', '412', '4B']) {
+      expect(redacted).not.toContain(secret);
+    }
+  });
+
+  it('keeps what responders need', () => {
+    expect(redacted).toContain('Cedar Street');
+    expect(redacted).toContain('insulin');
+    expect(redacted).toContain('2 trapped residents');
+  });
+
+  it('reports each PII class it removed', () => {
+    expect(piiTypes.sort()).toEqual(
+      ['EXACT_ADDRESS', 'MEDICAL_ID', 'PERSON_NAME', 'PHONE', 'SSN'].sort()
+    );
+  });
+
+  it('leaves a clean report untouched', () => {
+    const clean = 'Bridge north ramp collapsed, 4 motorists bleeding.';
+    expect(deterministicLocalPiiScrub(clean)).toEqual({ redacted: clean, piiTypes: [] });
+  });
+});
+
+describe('proof spans shown in the PII Vault view', () => {
+  it('lists the literal text the rules removed, on whole-token boundaries', () => {
+    const spans = rulesMatchedSpans(REPORT);
+    expect(spans).toEqual(
+      expect.arrayContaining(['Elena Vance', '419-28-9014', '415-890-2319', '412', 'Apt 4B'])
+    );
+    for (const span of spans) expect(REPORT).toContain(span);
+  });
+});
+
+describe('model-reported PII spans', () => {
+  it('redacts names, and keeps the street while dropping house number and unit', () => {
+    const r = applyModelPiiSpans(REPORT, [
+      { text: 'Elena Vance', type: 'PERSON_NAME' },
+      { text: '412 Cedar Street Apt 4B', type: 'EXACT_ADDRESS' },
+    ]);
+    expect(r.redacted).not.toContain('Elena Vance');
+    expect(r.redacted).toContain('[BLOCK] Cedar Street');
+    expect(r.redacted).not.toContain('412');
+    expect(r.redacted).not.toContain('4B');
+    expect(r.removed).toEqual(expect.arrayContaining(['Elena Vance', '412', 'Apt 4B']));
+    expect(r.piiTypes.sort()).toEqual(['EXACT_ADDRESS', 'PERSON_NAME']);
+  });
+
+  it('ignores hallucinated spans, unknown types and bare landmarks', () => {
+    const r = applyModelPiiSpans(REPORT, [
+      { text: 'John Smith', type: 'PERSON_NAME' },
+      { text: 'insulin', type: 'DIAGNOSIS' },
+      { text: 'Cedar Street', type: 'EXACT_ADDRESS' },
+      { text: 42, type: 'SSN' },
+    ]);
+    expect(r.redacted).toBe(REPORT);
+    expect(r.removed).toEqual([]);
+  });
+});
+
+describe('beacon payload', () => {
+  const sector = 'Sector 4 · Cedar St Overpass';
+  const redacted = deterministicLocalPiiScrub(REPORT).redacted;
+
+  it('local fallback builds a PII-free beacon under the 400 byte radio budget', () => {
+    const { payload, survivalSteps } = buildLocalFallbackTriage(redacted, sector);
+    const wire = JSON.stringify(payload);
+    expect(new TextEncoder().encode(wire).length).toBeLessThan(400);
+    expect(wire).not.toMatch(/Elena|Vance|419-28-9014|415-890-2319/);
+    expect(payload.sev).toBe('CRITICAL');
+    expect(payload.med).toContain('INSULIN_URGENT');
+    expect(survivalSteps.length).toBeGreaterThan(0);
+  });
+
+  it('rejects malformed model output so the caller falls back to rules', () => {
+    expect(coerceModelPayload(undefined, redacted, sector)).toBeNull();
+    expect(coerceModelPayload({ sev: 'APOCALYPTIC' as never }, redacted, sector)).toBeNull();
+  });
+
+  it('normalises a valid model payload and keeps it inside the budget', () => {
+    const p = coerceModelPayload(
+      {
+        sev: 'critical' as never,
+        cat: 'MEDICAL',
+        ppl: 2,
+        med: ['insulin urgent', 'x'.repeat(200)],
+        haz: ['GAS_LEAK'],
+        loc: sector,
+        sum: 'two trapped, insulin low. '.repeat(20),
+      },
+      redacted,
+      sector
+    );
+    expect(p).not.toBeNull();
+    expect(p!.sev).toBe('CRITICAL');
+    expect(p!.sum.length).toBeLessThanOrEqual(95);
+    expect(new TextEncoder().encode(JSON.stringify(p)).length).toBeLessThan(400);
+  });
+});
