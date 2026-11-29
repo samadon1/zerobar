@@ -61,6 +61,7 @@ Open the [live app](https://zerobar-hybrid-ai-2026.web.app) on a laptop.
 | Rescue directive sent back to each person | 73 to 109 bytes |
 | Raw personal data reaching the cloud | 0 bytes, enforced on the device and again by the database |
 | Attack write carrying raw text and an SSN | Rejected with `PERMISSION_DENIED` in about half a second |
+| SOS from a phone to a laptop over WebRTC | In the laptop's queue in about 0.5 seconds, with the raw report left behind on the phone |
 
 ## What is in the repo
 
@@ -70,14 +71,14 @@ Open the [live app](https://zerobar-hybrid-ai-2026.web.app) on a laptop.
 | **iOS** | [`ios/ZeroBarField/`](./ios/ZeroBarField/) | Apple Foundation Models | `FirebaseAI`, App Attest, Firestore |
 | **Android** | [`android/ZeroBarField/`](./android/ZeroBarField/) | AICore Gemini Nano | `firebase-ai-ondevice`, Play Integrity, Firestore |
 
-All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules).
+All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The iOS app compiles against the Firebase iOS SDK for arm64.
 
 The files worth reading first:
 
 - [`src/services/firebase.ts`](./src/services/firebase.ts): the three model configurations, the shared schemas and App Check.
 - [`src/services/hybridEngine.ts`](./src/services/hybridEngine.ts): the pipeline. Privacy vault, triage, cloud fusion, the inference queue, deadlines and fallbacks.
 - [`firestore.rules`](./firestore.rules): the database refuses raw text, SSN patterns and anything outside the beacon shape.
-- [`src/services/webrtcMesh.ts`](./src/services/webrtcMesh.ts): peer-to-peer data channels between devices in a room.
+- [`src/services/webrtcMesh.ts`](./src/services/webrtcMesh.ts): peer-to-peer data channels between devices in a room. The raw report is stripped on send and again on receive.
 
 ## Run it locally
 
