@@ -19,9 +19,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
-import com.google.firebase.ai.type.InferenceMode
-import com.google.firebase.ai.type.InferenceSource as FirebaseInferenceSource
-import com.google.firebase.ai.type.OnDeviceConfig
+import com.google.firebase.ai.InferenceMode
+import com.google.firebase.ai.InferenceSource as FirebaseInferenceSource
+import com.google.firebase.ai.OnDeviceConfig
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -674,7 +674,7 @@ class HybridAIEngine : ViewModel() {
                 haz.add("STRUCTURAL_COLLAPSE")
             }
             if ("south approach" in lower || "pine st" in lower) {
-                haz.add("ALT_ROUTE_PINE_ST_CLEAR")
+                haz.add("ALT_ROUTE_CLEAR")
             }
 
             if (categoryOverride != null) {

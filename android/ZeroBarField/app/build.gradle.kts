@@ -40,9 +40,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         compose = true
@@ -52,9 +49,9 @@ android {
 
 dependencies {
     // Firebase BoM + Hybrid AI Logic (Cloud Gemini + On-Device AICore Gemini Nano)
-    implementation(platform("com.google.firebase:firebase-bom:34.4.0"))
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-ai")
-    implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta07")
+    implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
 
     // Firebase App Check (Play Integrity in release, Debug provider in debug)
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
@@ -82,4 +79,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

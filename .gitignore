@@ -9,3 +9,13 @@ dist-ssr
 firebase-debug.log
 pglite-debug.log
 *.tsbuildinfo
+
+# Android
+android/**/build/
+android/**/.gradle/
+android/**/local.properties
+android/**/google-services.json
+# iOS
+ios/**/.build/
+ios/**/.swiftpm/
+ios/**/GoogleService-Info.plist
