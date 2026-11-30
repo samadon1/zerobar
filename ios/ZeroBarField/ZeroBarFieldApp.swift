@@ -12,7 +12,7 @@ public struct ZeroBarFieldApp: App {
     public var body: some Scene {
         WindowGroup {
             FieldNodeView(engine: engine)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }

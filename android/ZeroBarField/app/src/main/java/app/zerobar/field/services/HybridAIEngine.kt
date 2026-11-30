@@ -47,14 +47,14 @@ data class FieldNodeUiState(
     val isOfflineZeroBarMode: Boolean = true,
     val selectedCategoryOverride: BeaconCategory? = null,
     val isProcessing: Boolean = false,
-    val lastInferenceSource: InferenceSource = InferenceSource.ON_DEVICE,
+    val lastInferenceSource: InferenceSource = InferenceSource.LOCAL_RULES,
     val appCheckActive: Boolean = false,
     val firebaseConfigured: Boolean = false,
     val beacons: List<TriageBeacon> = emptyList(),
     val telemetryLog: List<TelemetryRecord> = emptyList(),
     val directives: List<TacticalDirective> = emptyList(),
     val latestBriefSummary: String? = null,
-    val statusBanner: String = "0-Bar Ready • AICore Privacy Vault Armed"
+    val statusBanner: String = "Ready. Nothing leaves this phone until you send."
 )
 
 /**
@@ -105,9 +105,9 @@ class HybridAIEngine : ViewModel() {
             it.copy(
                 isOfflineZeroBarMode = offline,
                 statusBanner = if (offline) {
-                    "0-Bar Blackout Armed • Strictly Local Inference & Queue"
+                    "No signal. Everything runs on this phone."
                 } else {
-                    "Uplink Restored • Hybrid AI + Firestore Sync Active"
+                    "Signal found. Saved beacons are being delivered."
                 }
             )
         }
@@ -216,9 +216,9 @@ class HybridAIEngine : ViewModel() {
                 beacons = listOf(beacon) + state.beacons,
                 telemetryLog = listOf(triageTelemetry, vaultTelemetry) + state.telemetryLog,
                 statusBanner = if (state.isOfflineZeroBarMode) {
-                    "0-Bar Queued (${beaconBytes}B) • Awaiting Relay / Uplink"
+                    "Beacon saved on this phone, waiting for a relay."
                 } else {
-                    "Syncing ${beaconBytes}B Beacon → rooms/${state.roomId}/beacons..."
+                    "Delivering the beacon to room ${state.roomId}."
                 }
             )
         }
@@ -231,13 +231,13 @@ class HybridAIEngine : ViewModel() {
                 _uiState.update { state ->
                     state.copy(
                         beacons = state.beacons.map { if (it.id == beacon.id) beacon else it },
-                        statusBanner = "Synced ${beaconBytes}B Beacon → rooms/${state.roomId}/beacons"
+                        statusBanner = "Beacon delivered to room ${state.roomId}."
                     )
                 }
             } else {
                 _uiState.update { state ->
                     state.copy(
-                        statusBanner = "Queued Locally (${beaconBytes}B) • Add google-services.json for Cloud Sync"
+                        statusBanner = "Beacon saved on this phone, will send when the connection returns."
                     )
                 }
             }
@@ -391,7 +391,7 @@ class HybridAIEngine : ViewModel() {
         val current = _uiState.value
         val unsynced = current.beacons.filter { !it.syncedToCloud }
         if (unsynced.isEmpty()) {
-            _uiState.update { it.copy(statusBanner = "Uplink Online • All Beacons Synced") }
+            _uiState.update { it.copy(statusBanner = "Online. Everything has been delivered.") }
             return
         }
 
@@ -409,9 +409,9 @@ class HybridAIEngine : ViewModel() {
             state.copy(
                 beacons = state.beacons.map { updatedMap[it.id] ?: it },
                 statusBanner = if (syncedCount > 0) {
-                    "Uplink Flushed $syncedCount Queued Beacon(s) → rooms/${state.roomId}/beacons"
+                    "Signal found. Saved beacons delivered to room ${state.roomId}."
                 } else {
-                    "Uplink Ready • Add app/google-services.json to enable live Cloud Sync"
+                    "Online and ready."
                 }
             )
         }
@@ -630,6 +630,34 @@ class HybridAIEngine : ViewModel() {
             return segments
         }
 
+
+        /**
+         * A short summary built only from the sentences that carried no identifiers.
+         * Sentences that were mostly identifiers are dropped, and placeholders are removed from the rest.
+         */
+        fun plainSummary(redacted: String, limit: Int = 112): String {
+            val tag = Regex("""\[[A-Z_]+]""")
+            val flat = redacted
+                .replace(Regex("""\([^)]*\[[A-Z_]+][^)]*\)"""), "")
+                .replace(Regex("""\s+"""), " ")
+            val kept = flat.split(". ").mapNotNull { piece ->
+                if (tag.findAll(piece).count() >= 2) return@mapNotNull null
+                val clean = piece.replace(tag, "")
+                    .replace(Regex("""\s+"""), " ")
+                    .replace(Regex("""\s+([.,;])"""), "$1")
+                    .trim(' ', '.')
+                clean.takeIf { it.length > 3 }
+            }
+            var out = ""
+            for (sentence in kept) {
+                val next = if (out.isEmpty()) "$sentence." else "$out $sentence."
+                if (next.length > limit) break
+                out = next
+            }
+            if (out.isEmpty()) out = kept.firstOrNull()?.take(limit).orEmpty()
+            return out
+        }
+
         fun deterministicLocalTriage(
             redacted: String,
             sectorLabel: String,
@@ -690,7 +718,7 @@ class HybridAIEngine : ViewModel() {
                 ppl = (countMatch.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1)
             }
 
-            val cleanSummary = redacted.replace(Regex("""\s+"""), " ").trim().take(112)
+            val cleanSummary = plainSummary(redacted)
 
             val steps = mutableListOf<String>()
             if ("GAS_LEAK" in haz) {
@@ -706,7 +734,7 @@ class HybridAIEngine : ViewModel() {
                 steps.add("Apply firm, continuous direct pressure with clean cloth; elevate and keep warm.")
             }
             if (steps.size < 3) {
-                steps.add("Dim screen & enable Battery Saver; ZeroBar will relay your <400B beacon on first contact.")
+                steps.add("Dim your screen and turn on Battery Saver. Your beacon sends itself on first contact with a relay.")
             }
             if (steps.size < 3) {
                 steps.add("Signal rescuers from a safe exterior window every 5 minutes without re-entering collapse zones.")

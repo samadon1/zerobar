@@ -9,20 +9,20 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,32 +33,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AirplanemodeActive
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MedicalServices
-import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.SettingsEthernet
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -74,39 +67,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import app.zerobar.field.models.BeaconCategory
 import app.zerobar.field.models.FieldCrisisPreset
 import app.zerobar.field.models.InferenceSource
-import app.zerobar.field.models.PiiDiffSegment
-import app.zerobar.field.models.TacticalDirective
-import app.zerobar.field.models.TelemetryRecord
 import app.zerobar.field.models.TriageBeacon
 import app.zerobar.field.services.FieldNodeUiState
 import app.zerobar.field.services.HybridAIEngine
 import java.util.Locale
 
-// Tactical Dark + Mint Palette
-private val ObsidianBg = Color(0xFF070B12)
-private val SlateCard = Color(0xFF0F1724)
-private val DeepWell = Color(0xFF060A10)
-private val MintPrimary = Color(0xFF10B981)
-private val MintBright = Color(0xFF34D399)
-private val AmberSignal = Color(0xFFF59E0B)
-private val CriticalRed = Color(0xFFEF4444)
-private val CyanUplink = Color(0xFF22D3EE)
-private val TextMuted = Color(0xFF94A3B8)
-private val CardBorder = Color(0x1FFFFFFF)
+private val Page = Color(0xFFF3F5F7)
+private val InkText = Color(0xFF111827)
+private val InkMuted = Color(0xFF6B7280)
+private val SignalRed = Color(0xFFD9383A)
+private val SafeGreen = Color(0xFF059669)
+private val CloudBlue = Color(0xFF2563EB)
+private val WaitAmber = Color(0xFFD97706)
 
 @Composable
 fun FieldNodeScreen(engine: HybridAIEngine) {
@@ -133,7 +119,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 isListeningVoice = true
-                voiceStatusNote = "Listening (On-Device SpeechRecognizer Preferred)..."
+                voiceStatusNote = "Listening"
             }
 
             override fun onBeginningOfSpeech() {}
@@ -146,7 +132,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
 
             override fun onError(error: Int) {
                 isListeningVoice = false
-                voiceStatusNote = "Voice capture stopped (code $error) — tap Voice to retry"
+                voiceStatusNote = "Voice stopped. Tap the microphone to try again."
             }
 
             override fun onResults(results: Bundle?) {
@@ -155,7 +141,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
                 val transcript = matches?.firstOrNull()
                 if (!transcript.isNullOrBlank()) {
                     sosText = transcript
-                    voiceStatusNote = "Transcribed locally (${transcript.toByteArray().size}B)"
+                    voiceStatusNote = "Transcribed on this phone"
                 }
             }
 
@@ -179,7 +165,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
 
     fun startSpeechCapture() {
         if (speechRecognizer == null) {
-            voiceStatusNote = "SpeechRecognizer unavailable on this emulator image"
+            voiceStatusNote = "Voice is not available on this device"
             return
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -200,7 +186,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
         if (granted) {
             startSpeechCapture()
         } else {
-            voiceStatusNote = "Microphone permission required for hands-free Voice SOS"
+            voiceStatusNote = "Allow the microphone to use voice"
         }
     }
 
@@ -208,7 +194,7 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
         if (isListeningVoice) {
             speechRecognizer?.stopListening()
             isListeningVoice = false
-            voiceStatusNote = "Voice capture paused"
+            voiceStatusNote = "Voice paused"
             return
         }
         val hasMicPerm = ContextCompat.checkSelfPermission(
@@ -223,93 +209,68 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(Page)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            TacticalHeaderCard(
-                state = state,
-                onOpenRoomDialog = {
-                    roomDraft = state.roomId
-                    showRoomDialog = true
-                }
-            )
-
-            ZeroBarOfflineToggleCard(
-                isOffline = state.isOfflineZeroBarMode,
-                onToggle = { engine.setOfflineZeroBarMode(it) }
-            )
-
-            SosComposerCard(
-                sosText = sosText,
-                onSosTextChange = { sosText = it },
-                selectedCategory = state.selectedCategoryOverride,
-                onSelectCategory = { engine.setCategoryOverride(it) },
-                onSelectPreset = { preset ->
-                    sosText = preset.rawText
-                    engine.setCategoryOverride(preset.defaultCategory)
-                },
-                isListeningVoice = isListeningVoice,
-                voiceStatusNote = voiceStatusNote,
-                onToggleVoice = ::toggleVoiceSos,
-                isProcessing = state.isProcessing,
-                onEmitBeacon = { engine.submitDistress(sosText) }
-            )
-
-            state.beacons.firstOrNull()?.let { latestBeacon ->
-                PiiProofAndWireBeaconCard(beacon = latestBeacon)
-                SurvivalStepsCard(beacon = latestBeacon)
+        Header(state)
+        ConnectionCard(
+            offline = state.isOfflineZeroBarMode,
+            onToggle = { engine.setOfflineZeroBarMode(it) }
+        )
+        // The latest result sits above the composer so it is the first thing seen after sending.
+        state.beacons.firstOrNull()?.let { latest ->
+            BeaconCard(latest)
+            if (latest.localSurvivalSteps.isNotEmpty()) {
+                FirstAidCard(latest.localSurvivalSteps)
             }
-
-            CloudDirectivesCard(
-                roomId = state.roomId,
-                briefSummary = state.latestBriefSummary,
-                directives = state.directives
-            )
-
-            TelemetryLogCard(records = state.telemetryLog)
         }
+
+        ComposerCard(
+            text = sosText,
+            onTextChange = { sosText = it },
+            onPreset = { preset ->
+                sosText = preset.rawText
+                engine.setCategoryOverride(preset.defaultCategory)
+            },
+            isProcessing = state.isProcessing,
+            isListening = isListeningVoice,
+            voiceNote = voiceStatusNote,
+            onVoice = { toggleVoiceSos() },
+            onSend = { engine.submitDistress(sosText) }
+        )
+        CommandCard(state)
+        Footer(
+            state = state,
+            onRoom = {
+                roomDraft = state.roomId
+                showRoomDialog = true
+            }
+        )
     }
 
     if (showRoomDialog) {
         AlertDialog(
             onDismissRequest = { showRoomDialog = false },
-            containerColor = SlateCard,
-            titleContentColor = Color.White,
-            textContentColor = TextMuted,
-            title = {
-                Text(
-                    text = "Command Room ID",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-            },
+            containerColor = Color.White,
+            title = { Text("Room", fontWeight = FontWeight.SemiBold, color = InkText) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Pair with the ZeroBar Web Command Center & iOS Field Nodes over Firestore.",
-                        fontSize = 13.sp
+                        "Use the same room as the command center to share beacons and directives.",
+                        fontSize = 14.sp,
+                        color = InkMuted
                     )
                     OutlinedTextField(
                         value = roomDraft,
                         onValueChange = { roomDraft = it },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MintPrimary,
-                            unfocusedBorderColor = CardBorder
-                        )
+                        singleLine = true
                     )
                 }
             },
@@ -319,893 +280,447 @@ fun FieldNodeScreen(engine: HybridAIEngine) {
                         engine.listenForCloudDirectives(roomDraft)
                         showRoomDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MintPrimary,
-                        contentColor = ObsidianBg
-                    )
-                ) {
-                    Text("Connect", fontWeight = FontWeight.Bold)
-                }
+                    colors = ButtonDefaults.buttonColors(containerColor = InkText)
+                ) { Text("Join") }
             },
             dismissButton = {
                 TextButton(onClick = { showRoomDialog = false }) {
-                    Text("Cancel", color = TextMuted)
+                    Text("Cancel", color = InkMuted)
                 }
             }
         )
     }
 }
 
-// ============================================================================
-// 1. Tactical Header Card
-// ============================================================================
-
 @Composable
-private fun TacticalHeaderCard(
-    state: FieldNodeUiState,
-    onOpenRoomDialog: () -> Unit
-) {
+private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MintPrimary.copy(alpha = 0.28f)),
+        color = Color.White,
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.SettingsEthernet,
-                            contentDescription = null,
-                            tint = MintBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "ZEROBAR ANDROID NODE",
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-                    Text(
-                        text = "${state.callsign} • ${state.sectorLabel}",
-                        color = TextMuted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-
-                InferenceSourceBadge(source = state.lastInferenceSource)
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.07f),
-                    shape = CircleShape,
-                    modifier = Modifier.clickable { onOpenRoomDialog() }
-                ) {
-                    Text(
-                        text = "ROOM: ${state.roomId}",
-                        color = Color.White,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-
-                val shieldColor = if (state.appCheckActive) MintBright else AmberSignal
-                Surface(
-                    color = shieldColor.copy(alpha = 0.16f),
-                    shape = CircleShape
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = shieldColor,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (state.appCheckActive) "PLAY INTEGRITY" else "APP CHECK (LOCAL)",
-                            color = shieldColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = state.statusBanner,
-                color = MintBright,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp
-            )
-        }
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
     }
 }
 
 @Composable
-private fun InferenceSourceBadge(source: InferenceSource) {
-    val (label, color, icon) = when (source) {
-        InferenceSource.ON_DEVICE -> Triple("AICORE NANO", MintBright, Icons.Default.Memory)
-        InferenceSource.IN_CLOUD -> Triple("IN_CLOUD", CyanUplink, Icons.Default.CloudDone)
-        InferenceSource.LOCAL_RULES -> Triple("LOCAL_VAULT", AmberSignal, Icons.Default.Lock)
-    }
+private fun PanelTitle(text: String) {
+    Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = InkText)
+}
 
-    Surface(
-        color = color.copy(alpha = 0.16f),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f))
+@Composable
+private fun Header(state: FieldNodeUiState) {
+    Column(
+        modifier = Modifier.padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(12.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                color = color,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("ZeroBar", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = InkText)
+                Text(state.sectorLabel, fontSize = 14.sp, color = InkMuted)
+            }
+            EnginePill(state.lastInferenceSource)
         }
+        Text(state.statusBanner, fontSize = 13.sp, color = InkMuted)
     }
 }
 
-// ============================================================================
-// 2. 0-Bar Offline Mode Toggle Card
-// ============================================================================
+@Composable
+private fun EnginePill(source: InferenceSource) {
+    val (label, color) = when (source) {
+        InferenceSource.ON_DEVICE -> "On device" to SafeGreen
+        InferenceSource.IN_CLOUD -> "Cloud Gemini" to CloudBlue
+        InferenceSource.LOCAL_RULES -> "Local rules" to WaitAmber
+    }
+    Row(
+        modifier = Modifier
+            .background(color.copy(alpha = 0.10f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color)
+    }
+}
 
 @Composable
-private fun ZeroBarOfflineToggleCard(
-    isOffline: Boolean,
-    onToggle: (Boolean) -> Unit
-) {
-    val accent = if (isOffline) AmberSignal else MintBright
-    Surface(
-        color = accent.copy(alpha = 0.11f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun ConnectionCard(offline: Boolean, onToggle: (Boolean) -> Unit) {
+    val tone = if (offline) SignalRed else SafeGreen
+    Panel {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = if (isOffline) Icons.Default.AirplanemodeActive else Icons.Default.Wifi,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier.size(44.dp).background(tone.copy(alpha = 0.10f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (offline) Icons.Filled.WifiOff else Icons.Filled.Wifi,
+                    contentDescription = null,
+                    tint = tone,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isOffline) "0-BAR OFFLINE MODE" else "UPLINK ONLINE (HYBRID)",
-                    color = Color.White,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    if (offline) "No signal" else "Signal found",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkText
                 )
                 Text(
-                    text = if (isOffline) {
-                        "Strictly ONLY_ON_DEVICE AICore • Queuing beacons offline"
-                    } else {
-                        "PREFER_ON_DEVICE + Cloud Gemini • Firestore auto-sync"
-                    },
-                    color = TextMuted,
-                    fontSize = 11.sp
+                    if (offline) "Everything runs on this phone. Beacons wait for a relay."
+                    else "On-device first, Cloud Gemini if this phone has no model.",
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = InkMuted
                 )
             }
             Switch(
-                checked = isOffline,
+                checked = offline,
                 onCheckedChange = onToggle,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = ObsidianBg,
-                    checkedTrackColor = AmberSignal,
-                    uncheckedThumbColor = ObsidianBg,
-                    uncheckedTrackColor = MintPrimary
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = SignalRed,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0xFFD1D5DB),
+                    uncheckedBorderColor = Color.Transparent
                 )
             )
         }
     }
 }
-
-// ============================================================================
-// 3. Citizen SOS Composer (Category Chips + Voice SOS + Presets)
-// ============================================================================
 
 @Composable
-private fun SosComposerCard(
-    sosText: String,
-    onSosTextChange: (String) -> Unit,
-    selectedCategory: BeaconCategory?,
-    onSelectCategory: (BeaconCategory?) -> Unit,
-    onSelectPreset: (FieldCrisisPreset) -> Unit,
-    isListeningVoice: Boolean,
-    voiceStatusNote: String?,
-    onToggleVoice: () -> Unit,
+private fun ComposerCard(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onPreset: (FieldCrisisPreset) -> Unit,
     isProcessing: Boolean,
-    onEmitBeacon: () -> Unit
+    isListening: Boolean,
+    voiceNote: String?,
+    onVoice: () -> Unit,
+    onSend: () -> Unit
 ) {
-    Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, CardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Panel {
+        PanelTitle("What is happening?")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(FieldCrisisPreset.samples, key = { it.id }) { preset ->
+                Text(
+                    preset.label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = InkText,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Page)
+                        .clickable { onPreset(preset) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        BasicTextField(
+            value = text,
+            onValueChange = onTextChange,
+            textStyle = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, color = InkText),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 128.dp)
+                .background(Page, RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        )
+        if (voiceNote != null) {
+            Text(voiceNote, fontSize = 12.sp, color = InkMuted)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Page)
+                    .clickable { onVoice() },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = CriticalRed,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "CITIZEN SOS INPUT",
-                    color = CriticalRed,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "${sosText.toByteArray(Charsets.UTF_8).size}B RAW",
-                    color = TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp
+                    imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                    contentDescription = if (isListening) "Stop recording" else "Speak your report",
+                    tint = if (isListening) SignalRed else InkText
                 )
             }
-
-            // Distress Category Chips
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
-            ) {
-                items(BeaconCategory.entries) { category ->
-                    val isSelected = selectedCategory == category
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectCategory(category) },
-                        label = {
-                            Text(
-                                text = category.chipLabel,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = DeepWell,
-                            labelColor = TextMuted,
-                            selectedContainerColor = MintPrimary.copy(alpha = 0.22f),
-                            selectedLabelColor = MintBright
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = CardBorder,
-                            selectedBorderColor = MintPrimary
-                        )
-                    )
-                }
-            }
-
-            // 1-Tap Crisis Demo Scenarios
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(FieldCrisisPreset.samples) { preset ->
-                    Surface(
-                        color = Color.White.copy(alpha = 0.06f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.clickable { onSelectPreset(preset) }
-                    ) {
-                        Text(
-                            text = "⚡ ${preset.label}",
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = sosText,
-                onValueChange = onSosTextChange,
-                minLines = 4,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = Color.White,
-                    lineHeight = 18.sp
+            Button(
+                onClick = onSend,
+                enabled = !isProcessing && text.isNotBlank(),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SignalRed,
+                    contentColor = Color.White,
+                    disabledContainerColor = SignalRed.copy(alpha = 0.6f),
+                    disabledContentColor = Color.White
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = DeepWell,
-                    unfocusedContainerColor = DeepWell,
-                    focusedBorderColor = MintPrimary,
-                    unfocusedBorderColor = CardBorder,
-                    cursorColor = MintBright
-                )
-            )
-
-            if (!voiceStatusNote.isNullOrBlank()) {
-                Text(
-                    text = voiceStatusNote,
-                    color = MintBright,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f).height(52.dp)
             ) {
-                OutlinedButton(
-                    onClick = onToggleVoice,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isListeningVoice) CriticalRed else MintPrimary.copy(alpha = 0.5f)
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isListeningVoice) {
-                            CriticalRed.copy(alpha = 0.2f)
-                        } else {
-                            DeepWell
-                        },
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isListeningVoice) Icons.Default.Stop else Icons.Default.Mic,
-                        contentDescription = "Voice SOS",
-                        tint = if (isListeningVoice) CriticalRed else MintBright,
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isListeningVoice) "STOP" else "VOICE",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-
-                Button(
-                    onClick = onEmitBeacon,
-                    enabled = !isProcessing && sosText.isNotBlank(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MintPrimary,
-                        contentColor = ObsidianBg,
-                        disabledContainerColor = MintPrimary.copy(alpha = 0.35f),
-                        disabledContentColor = ObsidianBg.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    if (isProcessing) {
-                        CircularProgressIndicator(
-                            color = ObsidianBg,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isProcessing) "SCRUBBING..." else "EMIT <400B BEACON",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Scrubbing on this phone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text("Send SOS", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     }
 }
 
-// ============================================================================
-// 4. Struck-Through PII Proof & <400B Wire Beacon Card
-// ============================================================================
+private fun friendlyType(raw: String): String = when (raw) {
+    "PERSON_NAME" -> "Name"
+    "SSN" -> "SSN"
+    "PHONE" -> "Phone"
+    "EXACT_ADDRESS" -> "Address"
+    "MEDICAL_ID" -> "Medical ID"
+    "EMAIL" -> "Email"
+    else -> raw.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PiiProofAndWireBeaconCard(beacon: TriageBeacon) {
-    Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MintPrimary.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = MintBright,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "ON-DEVICE PII VAULT & WIRE PROOF",
-                    color = MintBright,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "${beacon.rawBytes}B → ${beacon.beaconBytes}B",
-                    color = AmberSignal,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
-            }
-
-            if (beacon.piiRedactedTypes.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    beacon.piiRedactedTypes.forEach { tag ->
-                        Surface(
-                            color = MintPrimary.copy(alpha = 0.18f),
-                            shape = CircleShape
-                        ) {
-                            Text(
-                                text = "✓ $tag SCRUBBED",
-                                color = MintBright,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Struck-through local PII redaction visual diff
-            if (beacon.localPiiDiffSegments.isNotEmpty()) {
-                Surface(
-                    color = DeepWell,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, CriticalRed.copy(alpha = 0.28f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "LOCAL RAM REDACTION DIFF (NEVER TRANSMITTED):",
-                            color = TextMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Text(
-                            text = buildStruckThroughPiiString(beacon.localPiiDiffSegments),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                }
-            }
-
-            // Sanitized <400B CompactBeaconPayload card
-            Surface(
-                color = DeepWell,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MintPrimary.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            color = CriticalRed.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                text = beacon.payload.sev.wireValue,
-                                color = CriticalRed,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${beacon.payload.cat.wireValue} • ${beacon.payload.ppl} PPL",
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = if (beacon.syncedToCloud) "SYNCED CLOUD" else "QUEUED 0-BAR",
-                            color = if (beacon.syncedToCloud) CyanUplink else AmberSignal,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    }
-
-                    Text(
-                        text = beacon.payload.sum,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
+private fun BeaconCard(beacon: TriageBeacon) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Privacy Invariant: @get:Exclude + toFirestoreMap() guarantee raw citizen input never leaves Android RAM.",
-                color = TextMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp
+                "What left this phone",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkText,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "${beacon.beaconBytes} bytes",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SafeGreen
             )
         }
-    }
-}
 
-private fun buildStruckThroughPiiString(segments: List<PiiDiffSegment>) = buildAnnotatedString {
-    segments.forEach { seg ->
-        if (seg.isRedactedPii) {
-            withStyle(
-                SpanStyle(
-                    color = CriticalRed,
-                    textDecoration = TextDecoration.LineThrough,
-                    background = CriticalRed.copy(alpha = 0.16f)
-                )
-            ) {
-                append(seg.text)
-            }
-            if (!seg.replacementTag.isNullOrBlank()) {
-                append(" ")
-                withStyle(
-                    SpanStyle(
-                        color = MintBright,
-                        fontWeight = FontWeight.Bold,
-                        background = MintPrimary.copy(alpha = 0.18f)
-                    )
-                ) {
-                    append(seg.replacementTag)
-                }
-            }
-        } else {
-            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.85f))) {
-                append(seg.text)
-            }
-        }
-    }
-}
-
-// ============================================================================
-// 5. Instant Offline Survival Steps Card
-// ============================================================================
-
-@Composable
-private fun SurvivalStepsCard(beacon: TriageBeacon) {
-    Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, AmberSignal.copy(alpha = 0.42f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.MedicalServices,
-                    contentDescription = null,
-                    tint = AmberSignal,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "INSTANT OFFLINE SURVIVAL STEPS",
-                    color = AmberSignal,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
-            }
-
-            beacon.localSurvivalSteps.forEachIndexed { idx, step ->
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        color = AmberSignal.copy(alpha = 0.22f),
-                        shape = CircleShape,
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "${idx + 1}",
-                                color = AmberSignal,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                    Text(
-                        text = step,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ============================================================================
-// 6. Cloud HQ Relay Directives List
-// ============================================================================
-
-@Composable
-private fun CloudDirectivesCard(
-    roomId: String,
-    briefSummary: String?,
-    directives: List<TacticalDirective>
-) {
-    Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, CyanUplink.copy(alpha = 0.32f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ArrowDownward,
-                    contentDescription = null,
-                    tint = CyanUplink,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "CLOUD HQ RELAY DIRECTIVES",
-                    color = CyanUplink,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Surface(
-                    color = CyanUplink.copy(alpha = 0.18f),
-                    shape = CircleShape
-                ) {
-                    Text(
-                        text = "${directives.size}",
-                        color = CyanUplink,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            if (!briefSummary.isNullOrBlank()) {
-                Surface(
-                    color = CyanUplink.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = briefSummary,
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            if (directives.isEmpty()) {
-                Text(
-                    text = "Subscribed to rooms/$roomId/briefs. Trigger Cloud Swarm Commander on the Web Command Center to stream <1KB tactical directives here.",
-                    color = TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
-                )
-            } else {
-                directives.forEach { directive ->
-                    Surface(
-                        color = DeepWell,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MintBright,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "TO: ${directive.targetCallsign}",
-                                    color = CyanUplink,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                Text(
-                                    text = "${directive.bytes}B",
-                                    color = TextMuted,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp
-                                )
-                            }
-                            Text(
-                                text = directive.message,
-                                color = Color.White,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ============================================================================
-// 7. Live Hybrid AI Telemetry Strip
-// ============================================================================
-
-@Composable
-private fun TelemetryLogCard(records: List<TelemetryRecord>) {
-    Surface(
-        color = SlateCard,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, CardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Page, RoundedCornerShape(14.dp))
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "HYBRID AI TELEMETRY (AICORE + GEMINI)",
-                color = TextMuted,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp
-            )
-
-            if (records.isEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "Emit a beacon to log ONLY_ON_DEVICE vs PREFER_ON_DEVICE latency & inferenceSource.",
-                    color = TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
+                    beacon.payload.sev.wireValue.lowercase().replaceFirstChar { it.uppercase() },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(SignalRed, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 )
-            } else {
-                records.take(4).forEach { rec ->
+                Text(
+                    "${beacon.payload.cat.chipLabel} · ${beacon.payload.ppl} " +
+                        if (beacon.payload.ppl == 1) "person" else "people",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = InkText
+                )
+            }
+            Text(beacon.payload.sum, fontSize = 16.sp, lineHeight = 23.sp, color = InkText)
+        }
+
+        if (beacon.piiRedactedTypes.isNotEmpty()) {
+            Text(
+                "Removed on this phone",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkMuted
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                beacon.piiRedactedTypes.forEach { type ->
                     Row(
+                        modifier = Modifier
+                            .background(SafeGreen.copy(alpha = 0.10f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = rec.operation.wireValue,
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = SafeGreen,
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = rec.modeConfigured.wireValue,
-                            color = TextMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = rec.inferenceSource.wireValue,
-                            color = if (rec.inferenceSource == InferenceSource.IN_CLOUD) {
-                                CyanUplink
-                            } else {
-                                MintBright
-                            },
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${rec.latencyMs}ms",
-                            color = AmberSignal,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp
+                            friendlyType(type),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SafeGreen
                         )
                     }
                 }
             }
         }
+
+        if (beacon.localPiiDiffSegments.any { it.isRedactedPii }) {
+            Text(
+                buildAnnotatedString {
+                    beacon.localPiiDiffSegments.forEach { segment ->
+                        if (segment.isRedactedPii) {
+                            withStyle(
+                                SpanStyle(
+                                    color = SignalRed,
+                                    textDecoration = TextDecoration.LineThrough
+                                )
+                            ) { append(segment.text) }
+                        } else {
+                            append(segment.text)
+                        }
+                    }
+                },
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                color = InkMuted
+            )
+        }
+
+        HorizontalDivider(color = Color(0x12000000))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (beacon.syncedToCloud) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+                contentDescription = null,
+                tint = if (beacon.syncedToCloud) SafeGreen else WaitAmber,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                if (beacon.syncedToCloud) "Delivered to the command room"
+                else "Queued until a relay or signal",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = InkText,
+                modifier = Modifier.weight(1f)
+            )
+            Text("was ${beacon.rawBytes} bytes", fontSize = 13.sp, color = InkMuted)
+        }
+    }
+}
+
+@Composable
+private fun FirstAidCard(steps: List<String>) {
+    Panel {
+        PanelTitle("Do this now")
+        steps.forEachIndexed { index, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .background(SignalRed.copy(alpha = 0.10f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "${index + 1}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SignalRed
+                    )
+                }
+                Text(
+                    step.replace(Regex("^\\d+[.)]\\s*"), ""),
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    color = InkText,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandCard(state: FieldNodeUiState) {
+    Panel {
+        PanelTitle("From command")
+        state.latestBriefSummary?.let {
+            Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = InkMuted)
+        }
+        if (state.directives.isEmpty()) {
+            Text(
+                "Instructions from responders appear here once a relay reaches signal.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = InkMuted
+            )
+        } else {
+            state.directives.take(3).forEach { directive ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Page, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row {
+                        Text(
+                            directive.targetCallsign.removePrefix("CITIZEN-")
+                                .lowercase().replaceFirstChar { it.uppercase() },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CloudBlue,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("${directive.bytes} bytes", fontSize = 12.sp, color = InkMuted)
+                    }
+                    Text(directive.message, fontSize = 14.sp, lineHeight = 20.sp, color = InkText)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Footer(state: FieldNodeUiState, onRoom: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).clickable { onRoom() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Filled.Link, contentDescription = null, tint = InkMuted, modifier = Modifier.size(16.dp))
+            Text("Room ${state.roomId}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkMuted)
+        }
+        Icon(Icons.Filled.Shield, contentDescription = null, tint = InkMuted, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            if (state.appCheckActive) "App Check on" else "App Check off",
+            fontSize = 13.sp,
+            color = InkMuted
+        )
     }
 }

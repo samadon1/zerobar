@@ -24,7 +24,7 @@ private final class VoiceSOSController: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 guard authStatus == .authorized else {
-                    self.statusNote = "Speech permission required for voice SOS"
+                    self.statusNote = "Allow speech recognition to use voice"
                     return
                 }
                 self.start(onTranscript: onTranscript)
@@ -36,7 +36,7 @@ private final class VoiceSOSController: ObservableObject {
         stop()
 
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
-            statusNote = "On-device speech recognizer unavailable on this Simulator"
+            statusNote = "Voice is not available on this device"
             return
         }
 
@@ -63,8 +63,8 @@ private final class VoiceSOSController: ObservableObject {
             try audioEngine.start()
             isRecording = true
             statusNote = recognizer.supportsOnDeviceRecognition
-                ? "Listening (On-Device Speech)..."
-                : "Listening..."
+                ? "Listening on this device"
+                : "Listening"
 
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
@@ -93,7 +93,21 @@ private final class VoiceSOSController: ObservableObject {
     }
 }
 
-// MARK: - FieldNodeView (High-Contrast Dark Tactical Interface)
+// MARK: - Palette
+
+private enum Ink {
+    static let page = Color(red: 0.953, green: 0.961, blue: 0.969)      // #F3F5F7
+    static let card = Color.white
+    static let text = Color(red: 0.067, green: 0.094, blue: 0.153)      // #111827
+    static let muted = Color(red: 0.42, green: 0.45, blue: 0.50)        // #6B7280
+    static let line = Color.black.opacity(0.07)
+    static let red = Color(red: 0.851, green: 0.220, blue: 0.227)       // #D9383A
+    static let green = Color(red: 0.020, green: 0.588, blue: 0.412)     // #059669
+    static let blue = Color(red: 0.145, green: 0.388, blue: 0.922)      // #2563EB
+    static let amber = Color(red: 0.851, green: 0.467, blue: 0.024)     // #D97706
+}
+
+// MARK: - FieldNodeView
 
 public struct FieldNodeView: View {
     @ObservedObject private var engine: HybridAIEngine
@@ -103,462 +117,415 @@ public struct FieldNodeView: View {
     @State private var editingRoom: Bool = false
     @State private var roomDraft: String = "CASCADIA-01"
 
-    private let bgColor = Color(red: 0.035, green: 0.051, blue: 0.086)      // #090D16
-    private let cardColor = Color(red: 0.067, green: 0.094, blue: 0.153)    // #111827
-    private let borderColor = Color.white.opacity(0.10)
-
     public init(engine: HybridAIEngine) {
         self.engine = engine
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    tacticalHeader
-                    offlineToggleCard
-                    sosComposerCard
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                connectionCard
 
-                    if let latest = engine.beacons.first {
-                        privacyProofCard(beacon: latest)
-                        survivalStepsCard(beacon: latest)
-                    }
-
-                    directivesSection
-                    telemetryStripSection
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-            .background(bgColor.ignoresSafeArea())
-            .navigationBarHidden(true)
-            .alert("Command Room ID", isPresented: $editingRoom) {
-                TextField("e.g. CASCADIA-01", text: $roomDraft)
-                Button("Connect") {
-                    let clean = roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-                    if !clean.isEmpty {
-                        engine.listenForCloudDirectives(roomId: clean)
+                // The latest result sits above the composer so it is the first thing seen after sending.
+                if let latest = engine.beacons.first {
+                    beaconCard(latest)
+                    if !latest.localSurvivalSteps.isEmpty {
+                        firstAidCard(latest)
                     }
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Matches the Web Command Center room for Firestore beacon & directive sync.")
+
+                composerCard
+                commandCard
+                footer
             }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .background(Ink.page.ignoresSafeArea())
+        .alert("Room", isPresented: $editingRoom) {
+            TextField("CASCADIA-01", text: $roomDraft)
+            Button("Join") {
+                let clean = roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if !clean.isEmpty {
+                    engine.listenForCloudDirectives(roomId: clean)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Use the same room as the command center to share beacons and directives.")
         }
     }
 
-    // MARK: - Header & Telemetry Pill
+    // MARK: Header
 
-    private var tacticalHeader: some View {
+    private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .foregroundStyle(.amberAccent)
-                        Text("ZEROBAR FIELD NODE")
-                            .font(.system(.headline, design: .monospaced).weight(.bold))
-                            .foregroundStyle(.white)
-                    }
-                    Text("\(engine.callsign) • \(engine.sectorLabel)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                    Text("ZeroBar")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Ink.text)
+                    Text(engine.sectorLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(Ink.muted)
                 }
-
                 Spacer()
-
-                inferenceTelemetryPill
+                enginePill
             }
-
-            HStack(spacing: 8) {
-                Button {
-                    roomDraft = engine.roomId
-                    editingRoom = true
-                } label: {
-                    Label("ROOM: \(engine.roomId)", systemImage: "link")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.08), in: Capsule())
-                        .foregroundStyle(.white)
-                }
-
-                Label(
-                    engine.appCheckActive ? "APP CHECK" : "APP CHECK (DEV)",
-                    systemImage: "checkmark.shield.fill"
-                )
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    (engine.appCheckActive ? Color.green : Color.orange).opacity(0.18),
-                    in: Capsule()
-                )
-                .foregroundStyle(engine.appCheckActive ? .green : .orange)
-
-                Spacer()
-            }
-
             Text(engine.statusBanner)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.cyan)
+                .font(.footnote)
+                .foregroundStyle(Ink.muted)
         }
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
+        .padding(.top, 6)
     }
 
-    private var inferenceTelemetryPill: some View {
-        let (label, color, icon): (String, Color, String) = {
+    private var enginePill: some View {
+        let (label, color): (String, Color) = {
             switch engine.lastInferenceSource {
-            case .onDevice:
-                return ("ON_DEVICE", .green, "cpu.fill")
-            case .inCloud:
-                return ("IN_CLOUD", .cyan, "cloud.fill")
-            case .localRules:
-                return ("LOCAL_VAULT", .amberAccent, "lock.shield.fill")
+            case .onDevice: return ("On device", Ink.green)
+            case .inCloud: return ("Cloud Gemini", Ink.blue)
+            case .localRules: return ("Local rules", Ink.amber)
             }
         }()
-
-        return HStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .bold))
+        return HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
             Text(label)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(color)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(color.opacity(0.18), in: Capsule())
-        .overlay(Capsule().stroke(color.opacity(0.6), lineWidth: 1))
-        .foregroundStyle(color)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(color.opacity(0.10), in: Capsule())
     }
 
-    // MARK: - 0-Bar Offline Mode Toggle
+    // MARK: Connection
 
-    private var offlineToggleCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: engine.isOfflineZeroBarMode ? "airplane" : "wifi")
-                .font(.title3)
-                .foregroundStyle(engine.isOfflineZeroBarMode ? .amberAccent : .green)
-                .frame(width: 32)
+    private var connectionCard: some View {
+        let offline = engine.isOfflineZeroBarMode
+        return card {
+            HStack(spacing: 14) {
+                Image(systemName: offline ? "wifi.slash" : "wifi")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(offline ? Ink.red : Ink.green)
+                    .frame(width: 44, height: 44)
+                    .background((offline ? Ink.red : Ink.green).opacity(0.10), in: Circle())
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(engine.isOfflineZeroBarMode ? "0-BAR OFFLINE MODE" : "UPLINK ONLINE (HYBRID)")
-                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                    .foregroundStyle(.white)
-                Text(
-                    engine.isOfflineZeroBarMode
-                        ? "Strictly on-device inference • Beacons queued locally"
-                        : "PREFER_ON_DEVICE + Cloud fallback • Auto-syncing Firestore"
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(offline ? "No signal" : "Signal found")
+                        .font(.headline)
+                        .foregroundStyle(Ink.text)
+                    Text(offline
+                         ? "Everything runs on this phone. Beacons wait for a relay."
+                         : "On-device first, Cloud Gemini if this phone has no model.")
+                        .font(.footnote)
+                        .foregroundStyle(Ink.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Toggle("Zero-bar mode", isOn: $engine.isOfflineZeroBarMode)
+                    .labelsHidden()
+                    .tint(Ink.red)
             }
-
-            Spacer()
-
-            Toggle("", isOn: $engine.isOfflineZeroBarMode)
-                .labelsHidden()
-                .tint(.amberAccent)
         }
-        .padding(14)
-        .background(
-            (engine.isOfflineZeroBarMode ? Color.orange.opacity(0.12) : Color.green.opacity(0.10)),
-            in: RoundedRectangle(cornerRadius: 14)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(
-                    (engine.isOfflineZeroBarMode ? Color.orange : Color.green).opacity(0.45),
-                    lineWidth: 1
-                )
-        )
     }
 
-    // MARK: - SOS Text & Voice Composer
+    // MARK: Composer
 
-    private var sosComposerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("CITIZEN SOS INPUT", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                    .foregroundStyle(.red)
-                Spacer()
-                Text("\(sosText.utf8.count)B RAW")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
+    private var composerCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("What is happening?")
+                    .font(.headline)
+                    .foregroundStyle(Ink.text)
 
-            // Quick scenario chips for rapid demoing
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(FieldCrisisPreset.samples) { preset in
-                        Button(preset.label) {
-                            sosText = preset.rawText
-                        }
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.08), in: Capsule())
-                        .foregroundStyle(.white)
-                    }
-                }
-            }
-
-            TextEditor(text: $sosText)
-                .frame(minHeight: 100)
-                .padding(8)
-                .scrollContentBackground(.hidden)
-                .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderColor, lineWidth: 1))
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(.white)
-
-            if let voiceNote = voice.statusNote {
-                Text(voiceNote)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.amberAccent)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    voice.toggleRecording { transcript in
-                        sosText = transcript
-                    }
-                } label: {
-                    Label(voice.isRecording ? "Stop" : "Voice", systemImage: voice.isRecording ? "stop.circle.fill" : "mic.fill")
-                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                        .frame(maxWidth: 110)
-                        .padding(.vertical, 12)
-                        .background(
-                            (voice.isRecording ? Color.red : Color.white.opacity(0.10)),
-                            in: RoundedRectangle(cornerRadius: 10)
-                        )
-                        .foregroundStyle(.white)
-                }
-
-                Button {
-                    Task { await engine.submitDistress(rawInput: sosText) }
-                } label: {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        if engine.isProcessing {
-                            ProgressView()
-                                .tint(.black)
-                        } else {
-                            Image(systemName: "bolt.shield.fill")
+                        ForEach(FieldCrisisPreset.samples) { preset in
+                            Button {
+                                sosText = preset.rawText
+                            } label: {
+                                Text(preset.label)
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(Ink.text)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Ink.page, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        Text(engine.isProcessing ? "SCRUBBING..." : "EMIT <400B BEACON")
-                            .font(.system(.subheadline, design: .monospaced).weight(.bold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.amberAccent, in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(.black)
                 }
-                .disabled(engine.isProcessing || sosText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                TextEditor(text: $sosText)
+                    .font(.body)
+                    .foregroundStyle(Ink.text)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 128)
+                    .padding(10)
+                    .background(Ink.page, in: RoundedRectangle(cornerRadius: 14))
+
+                if let note = voice.statusNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(Ink.muted)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        voice.toggleRecording { transcript in
+                            sosText = transcript
+                        }
+                    } label: {
+                        Image(systemName: voice.isRecording ? "stop.fill" : "mic.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(voice.isRecording ? Ink.red : Ink.text)
+                            .frame(width: 52, height: 52)
+                            .background(Ink.page, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(voice.isRecording ? "Stop recording" : "Speak your report")
+
+                    Button {
+                        Task { await engine.submitDistress(rawInput: sosText) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if engine.isProcessing {
+                                ProgressView().tint(.white)
+                                Text("Scrubbing on this phone")
+                            } else {
+                                Image(systemName: "paperplane.fill")
+                                Text("Send SOS")
+                            }
+                        }
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(Ink.red.opacity(engine.isProcessing ? 0.6 : 1), in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(engine.isProcessing || sosText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
     }
 
-    // MARK: - Privacy Vault & <400B Beacon Proof
+    // MARK: Beacon
 
-    private func privacyProofCard(beacon: TriageBeacon) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("PRIVACY VAULT & WIRE BEACON", systemImage: "lock.fill")
-                    .font(.system(.caption, design: .monospaced).weight(.bold))
-                    .foregroundStyle(.green)
-                Spacer()
-                Text("\(beacon.rawBytes)B → \(beacon.beaconBytes)B")
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.amberAccent)
-            }
+    private func friendlyType(_ raw: String) -> String {
+        switch raw {
+        case "PERSON_NAME": return "Name"
+        case "SSN": return "SSN"
+        case "PHONE": return "Phone"
+        case "EXACT_ADDRESS": return "Address"
+        case "MEDICAL_ID": return "Medical ID"
+        case "EMAIL": return "Email"
+        default: return raw.capitalized
+        }
+    }
 
-            if !beacon.piiRedactedTypes.isEmpty {
-                HStack(spacing: 6) {
-                    Text("SCRUBBED:")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    ForEach(beacon.piiRedactedTypes, id: \.self) { tag in
-                        Text(tag)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.green.opacity(0.20), in: Capsule())
-                            .foregroundStyle(.green)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(beacon.payload.sev.rawValue)
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
-                        .foregroundStyle(.red)
-
-                    Text("\(beacon.payload.cat.rawValue) • \(beacon.payload.ppl) PPL")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white)
-
+    private func beaconCard(_ beacon: TriageBeacon) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("What left this phone")
+                        .font(.headline)
+                        .foregroundStyle(Ink.text)
                     Spacer()
-
-                    Text(beacon.syncedToCloud ? "SYNCED" : "QUEUED LOCAL")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(beacon.syncedToCloud ? .cyan : .amberAccent)
+                    Text("\(beacon.beaconBytes) bytes")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Ink.green)
+                        .monospacedDigit()
                 }
 
-                Text(beacon.payload.sum)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .padding(.top, 2)
-            }
-            .padding(10)
-            .background(Color.black.opacity(0.40), in: RoundedRectangle(cornerRadius: 8))
-
-            Text("rawInputLocalOnly excluded from Codable CodingKeys — never leaves iPhone.")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
-        }
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.green.opacity(0.35), lineWidth: 1))
-    }
-
-    // MARK: - Instant Offline Survival Steps
-
-    private func survivalStepsCard(beacon: TriageBeacon) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("INSTANT OFFLINE SURVIVAL STEPS", systemImage: "cross.case.fill")
-                .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                .foregroundStyle(.amberAccent)
-
-            ForEach(Array(beacon.localSurvivalSteps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .top, spacing: 10) {
-                    Text("\(index + 1)")
-                        .font(.system(size: 12, weight: .black, design: .monospaced))
-                        .frame(width: 22, height: 22)
-                        .background(Color.amberAccent.opacity(0.22), in: Circle())
-                        .foregroundStyle(.amberAccent)
-
-                    Text(step)
-                        .font(.system(.footnote))
-                        .foregroundStyle(.white)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.amberAccent.opacity(0.4), lineWidth: 1))
-    }
-
-    // MARK: - Cloud Directives Downlink List
-
-    private var directivesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("CLOUD DIRECTIVES DOWNLINK", systemImage: "arrow.down.circle.fill")
-                    .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                    .foregroundStyle(.cyan)
-                Spacer()
-                Text("\(engine.directives.count)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.cyan.opacity(0.20), in: Capsule())
-                    .foregroundStyle(.cyan)
-            }
-
-            if let summary = engine.latestBriefSummary {
-                Text(summary)
-                    .font(.system(.caption))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(10)
-                    .background(Color.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            if engine.directives.isEmpty {
-                Text("Listening on rooms/\(engine.roomId)/briefs. Run Cloud Swarm Commander on the Web Command Center to push <1KB tactical directives here.")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(engine.directives) { directive in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("TO: \(directive.targetCallsign)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.cyan)
-                            Spacer()
-                            Text("\(directive.bytes)B")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(directive.message)
-                            .font(.system(.footnote))
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text(beacon.payload.sev.rawValue.capitalized)
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.black.opacity(0.40), in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
-    }
-
-    // MARK: - Live Hybrid Telemetry Log
-
-    private var telemetryStripSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("HYBRID AI TELEMETRY", systemImage: "waveform.path.ecg")
-                .font(.system(.caption, design: .monospaced).weight(.bold))
-                .foregroundStyle(.secondary)
-
-            if engine.telemetryLog.isEmpty {
-                Text("Emit a beacon to inspect ONLY_ON_DEVICE vs PREFER_ON_DEVICE latency and inference source.")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(engine.telemetryLog.prefix(4)) { rec in
-                    HStack {
-                        Text(rec.operation.rawValue)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Ink.red, in: Capsule())
+                        Text("\(beacon.payload.cat.rawValue.replacingOccurrences(of: "_", with: " ").capitalized) · \(beacon.payload.ppl) \(beacon.payload.ppl == 1 ? "person" : "people")")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Ink.text)
                         Spacer()
-                        Text(rec.modeConfigured.rawValue)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        Text(rec.inferenceSource.rawValue)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(rec.inferenceSource == .inCloud ? .cyan : .green)
-                        Text("\(rec.latencyMs)ms")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.amberAccent)
                     }
-                    .padding(.vertical, 4)
+                    Text(beacon.payload.sum)
+                        .font(.body)
+                        .foregroundStyle(Ink.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Ink.page, in: RoundedRectangle(cornerRadius: 14))
+
+                if !beacon.piiRedactedTypes.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Removed on this phone")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Ink.muted)
+                        FlowChips(items: beacon.piiRedactedTypes.map(friendlyType))
+                    }
+                }
+
+                Divider().overlay(Ink.line)
+
+                HStack(spacing: 8) {
+                    Image(systemName: beacon.syncedToCloud ? "checkmark.circle.fill" : "clock.fill")
+                        .foregroundStyle(beacon.syncedToCloud ? Ink.green : Ink.amber)
+                    Text(beacon.syncedToCloud ? "Delivered to the command room" : "Queued until a relay or signal")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Ink.text)
+                    Spacer()
+                    Text("was \(beacon.rawBytes) bytes")
+                        .font(.footnote)
+                        .foregroundStyle(Ink.muted)
+                        .monospacedDigit()
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
+    }
+
+    // MARK: First aid
+
+    private func firstAidCard(_ beacon: TriageBeacon) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Do this now")
+                    .font(.headline)
+                    .foregroundStyle(Ink.text)
+                ForEach(Array(beacon.localSurvivalSteps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Ink.red)
+                            .frame(width: 26, height: 26)
+                            .background(Ink.red.opacity(0.10), in: Circle())
+                        Text(step)
+                            .font(.body)
+                            .foregroundStyle(Ink.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Command
+
+    private var commandCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("From command")
+                        .font(.headline)
+                        .foregroundStyle(Ink.text)
+                    Spacer()
+                    if !engine.directives.isEmpty {
+                        Text("\(engine.directives.count)")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Ink.blue)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Ink.blue.opacity(0.10), in: Capsule())
+                    }
+                }
+
+                if let summary = engine.latestBriefSummary {
+                    Text(summary)
+                        .font(.subheadline)
+                        .foregroundStyle(Ink.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if engine.directives.isEmpty {
+                    Text("Instructions from responders appear here once a relay reaches signal.")
+                        .font(.subheadline)
+                        .foregroundStyle(Ink.muted)
+                } else {
+                    ForEach(engine.directives.prefix(3)) { directive in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(directive.targetCallsign.replacingOccurrences(of: "CITIZEN-", with: "").capitalized)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Ink.blue)
+                                Spacer()
+                                Text("\(directive.bytes) bytes")
+                                    .font(.caption)
+                                    .foregroundStyle(Ink.muted)
+                                    .monospacedDigit()
+                            }
+                            Text(directive.message)
+                                .font(.subheadline)
+                                .foregroundStyle(Ink.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Ink.page, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Button {
+                roomDraft = engine.roomId
+                editingRoom = true
+            } label: {
+                Label("Room \(engine.roomId)", systemImage: "link")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Ink.muted)
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Label(engine.appCheckActive ? "App Check on" : "App Check off", systemImage: "checkmark.shield")
+                .font(.footnote)
+                .foregroundStyle(Ink.muted)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+    }
+
+    // MARK: Card container
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Ink.card, in: RoundedRectangle(cornerRadius: 22))
+            .shadow(color: Color.black.opacity(0.05), radius: 12, x: 0, y: 4)
     }
 }
 
-private extension Color {
-    static let amberAccent = Color(red: 0.96, green: 0.62, blue: 0.04) // #F59E0B
-}
+/// A simple wrapping row of small chips.
+private struct FlowChips: View {
+    let items: [String]
 
-private extension ShapeStyle where Self == Color {
-    static var amberAccent: Color { .amberAccent }
+    var body: some View {
+        let columns = [GridItem(.adaptive(minimum: 84), spacing: 8, alignment: .leading)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            ForEach(items, id: \.self) { item in
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                    Text(item)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Ink.green)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Ink.green.opacity(0.10), in: Capsule())
+            }
+        }
+    }
 }

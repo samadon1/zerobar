@@ -95,7 +95,7 @@ public final class HybridAIEngine: ObservableObject {
     @Published public private(set) var telemetryLog: [TelemetryRecord] = []
     @Published public private(set) var directives: [TacticalDirective] = []
     @Published public private(set) var latestBriefSummary: String?
-    @Published public private(set) var statusBanner: String = "0-Bar Ready • Local Privacy Vault Armed"
+    @Published public private(set) var statusBanner: String = "Ready. Nothing leaves this phone until you send."
 
     private let cloudModelName = "gemini-3.5-flash-lite"
 
@@ -243,7 +243,7 @@ public final class HybridAIEngine: ObservableObject {
         beacons.insert(beacon, at: 0)
 
         if isOfflineZeroBarMode {
-            statusBanner = "0-Bar Queued (\(beaconBytes)B) • Awaiting Uplink / Relay"
+            statusBanner = "Beacon saved on this phone, waiting for a relay."
         } else {
             let synced = await syncBeaconToFirestore(beacon: beacon, roomId: roomId)
             if synced {
@@ -252,9 +252,9 @@ public final class HybridAIEngine: ObservableObject {
                 if let idx = beacons.firstIndex(where: { $0.id == beacon.id }) {
                     beacons[idx] = beacon
                 }
-                statusBanner = "Synced \(beaconBytes)B Beacon → rooms/\(roomId)/beacons"
+                statusBanner = "Beacon delivered to room \(roomId)."
             } else {
-                statusBanner = "Queued Locally (\(beaconBytes)B) • Firestore Offline Cache"
+                statusBanner = "Beacon saved on this phone, will send when the connection returns."
             }
         }
     }
@@ -379,7 +379,7 @@ public final class HybridAIEngine: ObservableObject {
     public func flushPendingBeacons() async {
         let unsynced = beacons.filter { !$0.syncedToCloud }
         guard !unsynced.isEmpty else {
-            statusBanner = "Uplink Online • All Beacons Synced"
+            statusBanner = "Online. Everything has been delivered."
             return
         }
 
@@ -396,8 +396,8 @@ public final class HybridAIEngine: ObservableObject {
             }
         }
         statusBanner = syncedCount > 0
-            ? "Uplink Flushed \(syncedCount) Queued Beacon(s) → Cloud"
-            : "Uplink Ready • Configure GoogleService-Info.plist to Sync"
+            ? "Signal found. \(syncedCount) saved \(syncedCount == 1 ? "beacon" : "beacons") delivered."
+            : "Online and ready."
     }
 
     /// Subscribes to `rooms/{roomId}/briefs` to receive Cloud Commander `TacticalDirective` downlinks.
@@ -435,6 +435,36 @@ public final class HybridAIEngine: ObservableObject {
     }
 
     // MARK: - Deterministic Local Fallbacks (the same rules approach as the web app)
+
+
+    /// A short summary built only from the sentences that carried no identifiers.
+    /// Sentences that were mostly identifiers are dropped, and placeholders are removed from the rest.
+    static func plainSummary(fromRedacted redacted: String, limit: Int = 112) -> String {
+        let tag = #"\[[A-Z_]+\]"#
+        let flat = redacted
+            .replacingOccurrences(of: #"\([^)]*\[[A-Z_]+\][^)]*\)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        var kept: [String] = []
+        for piece in flat.components(separatedBy: ". ") {
+            let tagCount = (try? NSRegularExpression(pattern: tag))?
+                .numberOfMatches(in: piece, range: NSRange(piece.startIndex..., in: piece)) ?? 0
+            if tagCount >= 2 { continue }
+            let clean = piece
+                .replacingOccurrences(of: tag, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+([.,;])"#, with: "$1", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+            if clean.count > 3 { kept.append(clean) }
+        }
+        var out = ""
+        for sentence in kept {
+            let next = out.isEmpty ? sentence + "." : out + " " + sentence + "."
+            if next.count > limit { break }
+            out = next
+        }
+        if out.isEmpty, let first = kept.first { out = String(first.prefix(limit)) }
+        return out
+    }
 
     public static func deterministicLocalPiiScrub(_ raw: String) -> (redacted: String, piiTypes: [String]) {
         var out = raw
@@ -517,9 +547,7 @@ public final class HybridAIEngine: ObservableObject {
             ppl = max(1, parsed)
         }
 
-        let shortSum = redacted
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortSum = Self.plainSummary(fromRedacted: redacted)
 
         var survivalSteps: [String] = []
         if haz.contains("GAS_LEAK") {
@@ -535,7 +563,7 @@ public final class HybridAIEngine: ObservableObject {
             survivalSteps.append("Apply firm, continuous direct pressure with clean cloth above wounds; keep injured warm and flat.")
         }
         if survivalSteps.count < 3 {
-            survivalSteps.append("Keep phone screen dimmed & Low Power Mode ON; ZeroBar will sync your <400B beacon on first relay contact.")
+            survivalSteps.append("Dim your screen and turn on Low Power Mode. Your beacon sends itself on first contact with a relay.")
         }
 
         let payload = CompactBeaconPayload(
@@ -545,7 +573,7 @@ public final class HybridAIEngine: ObservableObject {
             med: med,
             haz: haz,
             loc: sectorLabel,
-            sum: String(shortSum.prefix(112))
+            sum: shortSum
         )
         return (payload, Array(survivalSteps.prefix(3)))
     }
