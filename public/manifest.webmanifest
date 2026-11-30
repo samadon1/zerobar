@@ -1,14 +1,18 @@
 {
-  "name": "ZeroBar — Off-Grid Crisis Swarm",
+  "name": "ZeroBar: hybrid AI emergency triage",
   "short_name": "ZeroBar",
-  "description": "Off-grid peer-to-peer crisis triage mesh powered by Firebase AI Logic Hybrid Inference (Gemini Nano on-device + Cloud Gemini swarm fusion).",
+  "description": "Emergency triage that keeps working at zero bars: on-device AI first, Cloud Gemini when a signal appears.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#06090F",
   "theme_color": "#06090F",
-  "categories": ["utilities", "medical", "navigation"],
+  "categories": [
+    "utilities",
+    "medical",
+    "navigation"
+  ],
   "icons": [
     {
       "src": "/icon.svg",

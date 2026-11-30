@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "ZeroBar \u2014 Off-Grid Crisis Swarm & Opportunistic Cloud Incident Commander built with Firebase AI Logic Hybrid Inference",
+  "description": "ZeroBar: hybrid AI emergency triage that keeps working at zero bars, built on Firebase AI Logic hybrid inference",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
