@@ -1,13 +1,13 @@
 <h1 align="center">ZeroBar</h1>
 
 <p align="center">
-  <strong>Hybrid AI emergency triage that keeps working at zero bars.</strong><br />
-  The on-device model first, Cloud Gemini when a signal appears. Web, Android and iOS.
+  <strong>The emergency network that still works when the network is gone.</strong><br />
+  One hybrid AI pipeline on Firebase AI Logic, running on Web, Android and iOS.
 </p>
 
 <p align="center">
   <a href="https://zerobar-hybrid-ai-2026.web.app"><img src="https://img.shields.io/badge/Live_app-zerobar--hybrid--ai--2026.web.app-B7E852?style=for-the-badge&logo=firebase&logoColor=black" alt="Live app" /></a>
-  <a href="https://www.youtube.com/watch?v=k0PIa6aPMB4"><img src="https://img.shields.io/badge/Demo_video-2_min-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo video" /></a>
+  <a href="https://www.youtube.com/watch?v=35RfFGH58mU"><img src="https://img.shields.io/badge/Demo_video-Web_·_Android_·_iOS-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo video" /></a>
   <a href="https://github.com/samadon1/zerobar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/samadon1/zerobar/ci.yml?style=for-the-badge&label=CI" alt="CI status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-F8FAFC?style=for-the-badge" alt="MIT license" /></a>
 </p>
