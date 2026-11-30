@@ -71,7 +71,12 @@ Open the [live app](https://zerobar-hybrid-ai-2026.web.app) on a laptop.
 | **Android** | [`android/ZeroBarField/`](./android/ZeroBarField/) | Gemini Nano through AICore | `generativeModel(onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE))` | Play Integrity |
 | **iOS** | [`ios/ZeroBarField/`](./ios/ZeroBarField/) | Apple Foundation Models | `generativeModelSession(model: .hybridModel(primary: .systemModel(), secondary: .geminiModel(name:)))` | App Attest |
 
-All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The web app is the reference build and the live demo. [CI](https://github.com/samadon1/zerobar/actions/workflows/ci.yml) builds all three on every push: the web bundle, the Android debug APK, and the iOS app module for arm64.
+All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The web app is the reference build and the live demo. The Android app has been run on the Android emulator and the iOS app on the iOS simulator. Neither has an on-device model, so on both the `PREFER_ON_DEVICE` call falls back to Cloud Gemini, the app shows `IN_CLOUD`, and the beacon syncs to the live room, which is the hybrid SDK doing its job.
+
+<p align="center">
+  <img src="./docs/media/native-apps.png" alt="The Android app on the emulator and the iOS app on the simulator, both showing a beacon triaged by Cloud Gemini through the hybrid fallback and synced" width="78%" />
+</p>
+ [CI](https://github.com/samadon1/zerobar/actions/workflows/ci.yml) builds all three on every push: the web bundle, the Android debug APK, and the iOS app module for arm64.
 
 The files worth reading first:
 
