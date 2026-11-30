@@ -86,7 +86,7 @@ public final class HybridAIEngine: ObservableObject {
     }
 
     @Published public private(set) var isProcessing: Bool = false
-    @Published public private(set) var lastInferenceSource: InferenceSource = .onDevice
+    @Published public private(set) var lastInferenceSource: InferenceSource = .localRules
     @Published public private(set) var appCheckActive: Bool = false
     @Published public private(set) var firebaseConfigured: Bool = false
     @Published public private(set) var appleIntelligenceAvailable: Bool = false
