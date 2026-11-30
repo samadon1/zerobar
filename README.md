@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://zerobar-hybrid-ai-2026.web.app"><img src="https://img.shields.io/badge/Live_app-zerobar--hybrid--ai--2026.web.app-B7E852?style=for-the-badge&logo=firebase&logoColor=black" alt="Live app" /></a>
-  <a href="https://www.youtube.com/watch?v=35RfFGH58mU"><img src="https://img.shields.io/badge/Demo_video-Web_·_Android_·_iOS-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo video" /></a>
+  <a href="https://www.youtube.com/watch?v=LC_UNUr43KA"><img src="https://img.shields.io/badge/Demo_video-Web_·_Android_·_iOS-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Demo video" /></a>
   <a href="https://github.com/samadon1/zerobar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/samadon1/zerobar/ci.yml?style=for-the-badge&label=CI" alt="CI status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-F8FAFC?style=for-the-badge" alt="MIT license" /></a>
 </p>
@@ -85,10 +85,10 @@ generativeModelSession(
   model: .hybridModel(primary: .systemModel(), secondary: .geminiModel(name:)))
 ```
 
-All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The web app is the reference build and the live demo. The Android app has been run on the Android emulator and the iOS app on the iOS simulator. Neither has an on-device model, so on both the `PREFER_ON_DEVICE` call falls back to Cloud Gemini, the app shows `IN_CLOUD`, and the beacon syncs to the live room, which is the hybrid SDK doing its job.
+All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The web app is the reference build and the live demo. The Android app has been run on the Android emulator and the iOS app on the iOS simulator. Neither has an on-device model, so on both the `PREFER_ON_DEVICE` call falls back to Cloud Gemini, the app labels the answer Cloud Gemini, and the beacon is delivered to the live room, which is the hybrid SDK doing its job.
 
 <p align="center">
-  <img src="./docs/media/native-apps.png" alt="The Android app on the emulator and the iOS app on the simulator, both showing a beacon triaged by Cloud Gemini through the hybrid fallback and synced" width="78%" />
+  <img src="./docs/media/native-apps.png" alt="The Android and iOS apps, each showing what left the phone, what was removed on it, and a beacon delivered through the hybrid fallback" width="78%" />
 </p>
  [CI](https://github.com/samadon1/zerobar/actions/workflows/ci.yml) builds all three on every push: the web bundle, the Android debug APK, and the iOS app module for arm64.
 

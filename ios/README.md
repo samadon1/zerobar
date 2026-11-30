@@ -9,7 +9,7 @@ The ZeroBar field node as a native iOS app: SwiftUI, Firebase AI Logic hybrid se
 | Privacy vault | `ai.generativeModelSession(model: .systemModel())` | A session pinned to the on-device system model removes identifiers. There is no secondary model, so this call cannot reach the cloud. Pattern rules always run over the result. |
 | Triage | `ai.generativeModelSession(model: .hybridModel(primary: .systemModel(), secondary: .geminiModel(name:)))`, or `.systemModel()` alone in zero-bar mode | The report becomes a beacon under 400 bytes with first-aid steps. With signal and no local model, the session falls back to Cloud Gemini. |
 
-The app reads which model answered from the response and shows `ON_DEVICE`, `IN_CLOUD` or `LOCAL_VAULT`. The code is in [`HybridAIEngine.swift`](./ZeroBarField/Services/HybridAIEngine.swift).
+The app reads which model answered from the response and labels every answer On device, Cloud Gemini or Local rules. The code is in [`HybridAIEngine.swift`](./ZeroBarField/Services/HybridAIEngine.swift).
 
 ## Build
 

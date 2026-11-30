@@ -9,7 +9,7 @@ The ZeroBar field node as a native Android app: Jetpack Compose, Firebase AI Log
 | Privacy vault | `generativeModel(onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE))` | Identifiers are removed on the device. Pattern rules always run over the result. |
 | Triage | `OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)`, or `ONLY_ON_DEVICE` in zero-bar mode | The report becomes a beacon under 400 bytes with first-aid steps. With signal and no local model, the call falls back to Cloud Gemini. |
 
-The app reads `response.inferenceSource` and shows `ON_DEVICE`, `IN_CLOUD` or `LOCAL_VAULT` so you can see which engine answered. The code is in [`HybridAIEngine.kt`](./ZeroBarField/app/src/main/java/app/zerobar/field/services/HybridAIEngine.kt).
+The app reads `response.inferenceSource` and labels every answer On device, Cloud Gemini or Local rules, so you can see which engine answered. The code is in [`HybridAIEngine.kt`](./ZeroBarField/app/src/main/java/app/zerobar/field/services/HybridAIEngine.kt).
 
 ## Build
 
