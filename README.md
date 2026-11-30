@@ -31,7 +31,7 @@ Built for the **#BuildHybridAI 2026** hackathon on Firebase AI Logic hybrid infe
 | Stage | Runs on | Inference mode | Result |
 | :--- | :--- | :--- | :--- |
 | **1. Privacy vault** | The phone | `ONLY_ON_DEVICE` | Names, SSNs, phone numbers, house numbers and medical IDs are removed in memory. The raw message never leaves the device. |
-| **2. Triage** | The phone | `PREFER_ON_DEVICE`, pinned to `ONLY_ON_DEVICE` at zero bars | A structured beacon under 400 bytes, plus first-aid steps for the people on scene. |
+| **2. Triage** | The phone | `PREFER_ON_DEVICE` | A structured beacon under 400 bytes, plus first-aid steps for the people on scene. Pinned on-device at zero bars. |
 | **3. Fusion** | Cloud Gemini | `ONLY_IN_CLOUD` | Beacons and hazard photos from many phones merged into ranked incidents, with contradictions resolved and a directive sent back to each sender. |
 
 On the web, one `Schema` constrains both Gemini Nano and Cloud Gemini, so the phone and the cloud write the same beacon format. Each result is labelled with the engine that produced it, read from `response.inferenceSource`.
@@ -65,11 +65,25 @@ Open the [live app](https://zerobar-hybrid-ai-2026.web.app) on a laptop.
 
 ## What is in the repo
 
-| Platform | Path | On-device model | How the hybrid call is made | App Check |
-| :--- | :--- | :--- | :--- | :--- |
-| **Web** (command center and phone PWA) | [`src/`](./src/) | Gemini Nano in Chrome | `getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE })` | reCAPTCHA Enterprise |
-| **Android** | [`android/ZeroBarField/`](./android/ZeroBarField/) | Gemini Nano through AICore | `generativeModel(onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE))` | Play Integrity |
-| **iOS** | [`ios/ZeroBarField/`](./ios/ZeroBarField/) | Apple Foundation Models | `generativeModelSession(model: .hybridModel(primary: .systemModel(), secondary: .geminiModel(name:)))` | App Attest |
+| Platform | Path | On-device model | App Check |
+| :--- | :--- | :--- | :--- |
+| **Web** (command center and phone PWA) | [`src/`](./src/) | Gemini Nano in Chrome | reCAPTCHA Enterprise |
+| **Android** | [`android/ZeroBarField/`](./android/ZeroBarField/) | Gemini Nano through AICore | Play Integrity |
+| **iOS** | [`ios/ZeroBarField/`](./ios/ZeroBarField/) | Apple Foundation Models | App Attest |
+
+The same hybrid call on each platform:
+
+```
+// Web
+getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE, ... })
+
+// Android
+generativeModel(onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE))
+
+// iOS
+generativeModelSession(
+  model: .hybridModel(primary: .systemModel(), secondary: .geminiModel(name:)))
+```
 
 All three write the same beacon to the same Firestore rooms, guarded by [`firestore.rules`](./firestore.rules). The web app is the reference build and the live demo. The Android app has been run on the Android emulator and the iOS app on the iOS simulator. Neither has an on-device model, so on both the `PREFER_ON_DEVICE` call falls back to Cloud Gemini, the app shows `IN_CLOUD`, and the beacon syncs to the live room, which is the hybrid SDK doing its job.
 
